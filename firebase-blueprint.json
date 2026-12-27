@@ -318,6 +318,132 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["requestId", "requesterUid", "participantId", "scope", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "SocialProfile": {
+      "title": "SocialProfile",
+      "description": "Authenticated participant-only SOCIAL//LINK profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 320 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "organization": { "type": "string", "maxLength": 120 },
+        "skills": { "type": "array" },
+        "interests": { "type": "array" },
+        "expertise": { "type": "array" },
+        "linkedin": { "type": "string", "maxLength": 240 },
+        "instagram": { "type": "string", "maxLength": 240 },
+        "github": { "type": "string", "maxLength": 240 },
+        "snapchat": { "type": "string", "maxLength": 120 },
+        "portfolio": { "type": "string", "maxLength": 240 },
+        "achievements": { "type": "array" },
+        "discoverable": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["private", "participants", "connections"] },
+        "socialVisibility": { "type": "string", "enum": ["private", "participants", "connections"] },
+        "qrToken": { "type": "string", "maxLength": 64 },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "participantId", "displayName", "discoverable", "visibility", "socialVisibility", "qrToken", "profileCompleted", "createdAt", "updatedAt"]
+    },
+    "SocialQrToken": {
+      "title": "SocialQrToken",
+      "description": "Opaque regeneratable QR token mapping to a participant social profile.",
+      "type": "object",
+      "properties": {
+        "tokenId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenId", "ownerUid", "participantId", "active", "createdAt"]
+    },
+    "SocialProject": {
+      "title": "SocialProject",
+      "description": "PROJECT//VAULT participant portfolio entry.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 80 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 120 },
+        "shortDescription": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "technologies": { "type": "array" },
+        "githubUrl": { "type": "string", "maxLength": 300 },
+        "liveUrl": { "type": "string", "maxLength": 300 },
+        "visibility": { "type": "string", "enum": ["private", "participants", "connections"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "ownerUid", "participantId", "title", "description", "category", "visibility", "createdAt", "updatedAt"]
+    },
+    "SocialRequest": {
+      "title": "SocialRequest",
+      "description": "SOCIAL//LINK connection request record.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 300 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "receiverUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "withdrawn"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "senderUid", "receiverUid", "status", "createdAt", "updatedAt"]
+    },
+    "SocialConnection": {
+      "title": "SocialConnection",
+      "description": "Accepted SOCIAL//LINK networking connection.",
+      "type": "object",
+      "properties": {
+        "connectionId": { "type": "string", "maxLength": 300 },
+        "participantUids": { "type": "array" },
+        "participantIds": { "type": "array" },
+        "participantNames": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["connectionId", "participantUids", "createdAt"]
+    },
+    "ContactExchange": {
+      "title": "ContactExchange",
+      "description": "Consent-based contact share between accepted SOCIAL//LINK connections.",
+      "type": "object",
+      "properties": {
+        "exchangeId": { "type": "string", "maxLength": 80 },
+        "connectionId": { "type": "string", "maxLength": 300 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "receiverUid": { "type": "string", "maxLength": 128 },
+        "sharedEmail": { "type": "string", "maxLength": 180 },
+        "sharedHandle": { "type": "string", "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["exchangeId", "connectionId", "senderUid", "receiverUid", "createdAt"]
+    },
+    "ParticipantEdition": {
+      "title": "ParticipantEdition",
+      "description": "Persistent per-edition participation history across all 16 editions.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 180 },
+        "participantUid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "editionNumber": { "type": "number" },
+        "programmeYear": { "type": "number" },
+        "participationStatus": { "type": "string", "enum": ["enrolled", "active", "completed", "alumni", "organizer"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "participantUid", "participantId", "editionId", "editionNumber", "programmeYear", "participationStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -380,6 +506,34 @@
     "/deletionRequests/{requestId}": {
       "schema": { "$ref": "#/entities/DeletionRequest" },
       "description": "Participant privacy and data deletion requests."
+    },
+    "/socialProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/SocialProfile" },
+      "description": "Authenticated participant-only SOCIAL//LINK profiles."
+    },
+    "/socialQrTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/SocialQrToken" },
+      "description": "Opaque QR token mapping for SCAN//LINK."
+    },
+    "/socialProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/SocialProject" },
+      "description": "PROJECT//VAULT portfolio projects."
+    },
+    "/socialRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SocialRequest" },
+      "description": "SOCIAL//LINK connection requests."
+    },
+    "/socialConnections/{connectionId}": {
+      "schema": { "$ref": "#/entities/SocialConnection" },
+      "description": "Accepted SOCIAL//LINK networking connections."
+    },
+    "/contactExchanges/{exchangeId}": {
+      "schema": { "$ref": "#/entities/ContactExchange" },
+      "description": "Consent-based contact sharing records."
+    },
+    "/participantEditions/{recordId}": {
+      "schema": { "$ref": "#/entities/ParticipantEdition" },
+      "description": "Per-edition participation history across all 16 editions."
     }
   }
 }

@@ -173,6 +173,17 @@ const PORTAL_NAV = [
   { to: '/settings', label: 'Privacy & Export' },
 ];
 
+const SOCIAL_NAV = [
+  { to: '/social/identity', label: 'MY//IDENTITY' },
+  { to: '/social/scan', label: 'SCAN//LINK' },
+  { to: '/social/discover', label: 'DISCOVER//ZERO' },
+  { to: '/social/connections', label: 'CONNECTIONS' },
+  { to: '/social/projects', label: 'PROJECT//VAULT' },
+  { to: '/social/qr', label: 'QR//IDENTITY' },
+  { to: '/social/contact', label: 'CONTACT//EXCHANGE' },
+  { to: '/social/editions', label: 'EDITION//HISTORY' },
+];
+
 const ADMIN_NAV = [
   { to: '/admin', label: 'Overview', exact: true },
   { to: '/admin/programme', label: 'Programme' },
@@ -241,6 +252,30 @@ export function WorkspaceLayout({
               </Link>
             );
           })}
+
+          {section === 'portal' && (
+            <div className="pt-5 mt-5 border-t border-[#232730] space-y-1">
+              <p className="px-3 pb-2 text-[11px] font-mono text-[#C6A259]">
+                SOCIAL//LINK
+              </p>
+              {SOCIAL_NAV.map((item) => {
+                const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={`block px-3 py-2 text-xs font-mono tracking-wide transition-colors whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#1B1E26] text-[#DFC07D] font-medium'
+                        : 'text-[#9CA3AF] hover:text-[#E6E6E9] hover:bg-[#16191F]'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
 
           <div className="pt-6 mt-6 border-t border-[#232730] space-y-1">
             {section === 'portal' && isStaff && (
@@ -322,6 +357,25 @@ export function WorkspaceLayout({
               {item.label}
             </Link>
           ))}
+          {section === 'portal' && (
+            <div className="pt-2 mt-2 border-t border-[#232730] space-y-1">
+              <p className="px-3 py-1 text-[11px] font-mono text-[#C6A259]">SOCIAL//LINK</p>
+              {SOCIAL_NAV.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setDrawerOpen(false)}
+                  className={`block px-3 py-2 text-xs font-mono ${
+                    location.pathname === item.to
+                      ? 'bg-[#1B1E26] text-[#DFC07D] font-medium'
+                      : 'text-[#9CA3AF]'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          )}
           <div className="pt-2 mt-2 border-t border-[#232730] flex flex-wrap gap-4 px-3 text-xs">
             {isStaff && (
               <Link

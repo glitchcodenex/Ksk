@@ -620,5 +620,293 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if false;
     }
+
+    // ─── SOCIAL//LINK Module Helpers & Hardened Rules ───────────────────────
+    function socialPairDocId(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+
+    function isSocialConnected(a, b) {
+      return exists(/databases/$(database)/documents/socialConnections/$(socialPairDocId(a, b)));
+    }
+
+    function isSafeUrlOpt(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is string
+        && data[key].size() <= maxLen
+        && (data[key] == '' || data[key].matches('^https?://.*'))
+      );
+    }
+
+    function isValidSocialProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'participantId', 'displayName', 'discoverable',
+          'visibility', 'socialVisibility', 'qrToken', 'profileCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'participantId', 'displayName', 'avatarUrl', 'bio', 'organization',
+          'skills', 'interests', 'expertise', 'linkedin', 'instagram', 'github',
+          'snapchat', 'portfolio', 'achievements', 'discoverable', 'visibility',
+          'socialVisibility', 'qrToken', 'profileCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.participantId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isSafeUrlOpt(data, 'avatarUrl', 320)
+        && isOptString(data, 'bio', 500)
+        && isOptString(data, 'organization', 120)
+        && (!('skills' in data) || (data.skills is list && data.skills.size() <= 20))
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 20))
+        && (!('expertise' in data) || (data.expertise is list && data.expertise.size() <= 10))
+        && (!('achievements' in data) || (data.achievements is list && data.achievements.size() <= 12))
+        && isSafeUrlOpt(data, 'linkedin', 240)
+        && isSafeUrlOpt(data, 'instagram', 240)
+        && isSafeUrlOpt(data, 'github', 240)
+        && isOptString(data, 'snapchat', 120)
+        && isSafeUrlOpt(data, 'portfolio', 240)
+        && data.discoverable is bool
+        && data.visibility in ['private', 'participants', 'connections']
+        && data.socialVisibility in ['private', 'participants', 'connections']
+        && isValidId(data.qrToken)
+        && data.profileCompleted is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSocialProject(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'ownerUid', 'participantId', 'title',
+          'description', 'category', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'projectId', 'ownerUid', 'participantId', 'title', 'shortDescription',
+          'description', 'category', 'technologies', 'githubUrl', 'liveUrl',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidId(data.participantId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptString(data, 'shortDescription', 240)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && (!('technologies' in data) || (data.technologies is list && data.technologies.size() <= 15))
+        && isSafeUrlOpt(data, 'githubUrl', 300)
+        && isSafeUrlOpt(data, 'liveUrl', 300)
+        && data.visibility in ['private', 'participants', 'connections']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSocialRequest(data, requestId) {
+      return data.keys().hasAll([
+          'requestId', 'senderUid', 'senderParticipantId', 'senderDisplayName',
+          'receiverUid', 'receiverParticipantId', 'receiverDisplayName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'senderUid', 'senderParticipantId', 'senderDisplayName',
+          'receiverUid', 'receiverParticipantId', 'receiverDisplayName',
+          'status', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.requestId == requestId
+        && requestId == ('REQ_' + data.senderUid + '_' + data.receiverUid)
+        && data.senderUid != data.receiverUid
+        && data.senderUid is string && data.senderUid.size() <= 128
+        && data.receiverUid is string && data.receiverUid.size() <= 128
+        && isValidId(data.senderParticipantId)
+        && isValidId(data.receiverParticipantId)
+        && data.senderDisplayName is string && data.senderDisplayName.size() <= 80
+        && data.receiverDisplayName is string && data.receiverDisplayName.size() <= 80
+        && data.status in ['pending', 'accepted', 'rejected', 'withdrawn']
+        && isOptString(data, 'note', 300)
+        && data.updatedAt == request.time;
+    }
+
+    match /socialProfiles/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (
+        request.auth.uid == uid ||
+        isStaff() ||
+        existing().visibility == 'participants' ||
+        (existing().visibility == 'connections' && isSocialConnected(request.auth.uid, uid))
+      );
+      allow list: if isVerified() && (
+        existing().uid == request.auth.uid ||
+        isStaff() ||
+        (existing().discoverable == true && existing().visibility == 'participants')
+      );
+      allow create: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidSocialProfile(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidSocialProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().participantId == existing().participantId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /socialQrTokens/{tokenId} {
+      allow get: if isVerified() && isValidId(tokenId);
+      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(tokenId)
+        && incoming().keys().hasAll(['tokenId', 'ownerUid', 'participantId', 'active', 'createdAt'])
+        && incoming().keys().hasOnly(['tokenId', 'ownerUid', 'participantId', 'active', 'createdAt'])
+        && incoming().tokenId == tokenId
+        && incoming().ownerUid == request.auth.uid
+        && isValidId(incoming().participantId)
+        && incoming().active is bool
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(tokenId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().participantId == existing().participantId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active']);
+      allow delete: if isVerified() && isValidId(tokenId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /socialProjects/{projectId} {
+      allow get: if isVerified() && isValidId(projectId) && (
+        existing().ownerUid == request.auth.uid ||
+        isStaff() ||
+        existing().visibility == 'participants' ||
+        (existing().visibility == 'connections' && isSocialConnected(request.auth.uid, existing().ownerUid))
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid ||
+        isStaff() ||
+        existing().visibility == 'participants'
+      );
+      allow create: if isVerified() && isValidId(projectId)
+        && isValidSocialProject(incoming(), projectId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(projectId)
+        && isValidSocialProject(incoming(), projectId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().participantId == existing().participantId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isVerified() && isValidId(projectId)
+        && (existing().ownerUid == request.auth.uid || isStaff());
+    }
+
+    match /socialRequests/{requestId} {
+      allow get: if isVerified() && isValidId(requestId) && (
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid ||
+        isStaff()
+      );
+      allow list: if isVerified() && (
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid ||
+        isStaff()
+      );
+      allow create: if isVerified() && isValidId(requestId)
+        && isValidSocialRequest(incoming(), requestId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(requestId)
+        && isValidSocialRequest(incoming(), requestId)
+        && incoming().senderUid == existing().senderUid
+        && incoming().receiverUid == existing().receiverUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().receiverUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().senderUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'withdrawn'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().senderUid == request.auth.uid
+            && existing().status in ['withdrawn', 'rejected']
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /socialConnections/{connectionId} {
+      allow get: if isVerified() && isValidId(connectionId) && (
+        request.auth.uid in existing().participantUids || isStaff()
+      );
+      allow list: if isVerified() && (
+        request.auth.uid in existing().participantUids || isStaff()
+      );
+      allow create: if isVerified() && isValidId(connectionId)
+        && incoming().keys().hasAll(['connectionId', 'participantUids', 'participantIds', 'participantNames', 'createdAt'])
+        && incoming().keys().hasOnly(['connectionId', 'participantUids', 'participantIds', 'participantNames', 'createdAt'])
+        && incoming().connectionId == connectionId
+        && incoming().participantUids is list
+        && incoming().participantUids.size() == 2
+        && incoming().participantUids[0] != incoming().participantUids[1]
+        && connectionId == socialPairDocId(incoming().participantUids[0], incoming().participantUids[1])
+        && request.auth.uid in incoming().participantUids
+        && incoming().participantIds is list && incoming().participantIds.size() == 2
+        && incoming().participantNames is list && incoming().participantNames.size() == 2
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(connectionId) && (
+        request.auth.uid in existing().participantUids || isStaff()
+      );
+    }
+
+    match /contactExchanges/{exchangeId} {
+      allow get: if isVerified() && isValidId(exchangeId) && (
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid ||
+        isStaff()
+      );
+      allow list: if isVerified() && (
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid ||
+        isStaff()
+      );
+      allow create: if isVerified() && isValidId(exchangeId)
+        && incoming().keys().hasAll(['exchangeId', 'connectionId', 'senderUid', 'senderParticipantId', 'senderDisplayName', 'receiverUid', 'createdAt'])
+        && incoming().keys().hasOnly(['exchangeId', 'connectionId', 'senderUid', 'senderParticipantId', 'senderDisplayName', 'receiverUid', 'sharedEmail', 'sharedHandle', 'note', 'createdAt'])
+        && incoming().exchangeId == exchangeId
+        && incoming().senderUid == request.auth.uid
+        && incoming().senderUid != incoming().receiverUid
+        && isValidId(incoming().connectionId)
+        && isValidId(incoming().senderParticipantId)
+        && incoming().senderDisplayName is string && incoming().senderDisplayName.size() <= 80
+        && isOptString(incoming(), 'sharedEmail', 180)
+        && isOptString(incoming(), 'sharedHandle', 160)
+        && isOptString(incoming(), 'note', 300)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/socialConnections/$(incoming().connectionId))
+        && request.auth.uid in get(/databases/$(database)/documents/socialConnections/$(incoming().connectionId)).data.participantUids;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(exchangeId) && (
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid ||
+        isStaff()
+      );
+    }
+
+    match /participantEditions/{recordId} {
+      allow get: if isVerified() && isValidId(recordId) && (
+        existing().participantUid == request.auth.uid || isStaff()
+      );
+      allow list: if isVerified() && (
+        existing().participantUid == request.auth.uid || isStaff()
+      );
+      allow create, update: if isOrganizer() && isValidId(recordId)
+        && incoming().keys().hasAll(['recordId', 'participantUid', 'participantId', 'editionId', 'editionNumber', 'programmeYear', 'participationStatus', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['recordId', 'participantUid', 'participantId', 'editionId', 'editionNumber', 'programmeYear', 'participationStatus', 'note', 'createdAt', 'updatedAt'])
+        && incoming().recordId == recordId
+        && isValidId(incoming().participantId)
+        && incoming().editionId is string && incoming().editionId.matches('^EDITION-(00[1-9]|01[0-6])$')
+        && incoming().editionNumber is number && incoming().editionNumber >= 1 && incoming().editionNumber <= 16
+        && incoming().programmeYear is number && incoming().programmeYear >= 1 && incoming().programmeYear <= 4
+        && incoming().participationStatus in ['enrolled', 'active', 'completed', 'alumni', 'organizer']
+        && isOptString(incoming(), 'note', 300)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }

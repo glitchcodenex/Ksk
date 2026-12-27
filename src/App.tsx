@@ -37,6 +37,19 @@ import {
   AdminReportsPage,
   AdminRolesPage,
 } from './pages/AdminConsole';
+import {
+  MyIdentityPage,
+  QrIdentityPage,
+  ScanLinkPage,
+  SocialProfileViewPage,
+} from './pages/SocialIdentityPages';
+import {
+  ContactExchangePage,
+  DiscoverZeroPage,
+  EditionHistoryPage,
+  ProjectVaultPage,
+  SocialConnectionsPage,
+} from './pages/SocialNetworkPages';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { authReady, firebaseUser } = useAuth();
@@ -82,6 +95,18 @@ export default function App() {
             <Route path="/network" element={<RequireAuth><NetworkPage /></RequireAuth>} />
             <Route path="/history" element={<RequireAuth><HistoryPage /></RequireAuth>} />
             <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
+
+            {/* SOCIAL//LINK (Participant-Only Authenticated Ecosystem) */}
+            <Route path="/social" element={<Navigate to="/social/identity" replace />} />
+            <Route path="/social/identity" element={<RequireAuth><MyIdentityPage /></RequireAuth>} />
+            <Route path="/social/qr" element={<RequireAuth><QrIdentityPage /></RequireAuth>} />
+            <Route path="/social/scan" element={<RequireAuth><ScanLinkPage /></RequireAuth>} />
+            <Route path="/social/profile/:token" element={<RequireAuth><SocialProfileViewPage /></RequireAuth>} />
+            <Route path="/social/discover" element={<RequireAuth><DiscoverZeroPage /></RequireAuth>} />
+            <Route path="/social/connections" element={<RequireAuth><SocialConnectionsPage /></RequireAuth>} />
+            <Route path="/social/projects" element={<RequireAuth><ProjectVaultPage /></RequireAuth>} />
+            <Route path="/social/contact" element={<RequireAuth><ContactExchangePage /></RequireAuth>} />
+            <Route path="/social/editions" element={<RequireAuth><EditionHistoryPage /></RequireAuth>} />
 
             {/* Organizer / Admin Console */}
             <Route path="/admin" element={<RequireAuth><AdminOverviewPage /></RequireAuth>} />
