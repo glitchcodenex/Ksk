@@ -17,6 +17,7 @@ import {
   assignRole,
   downloadCsv,
   downloadJson,
+  exportParticipantsBackupJson,
   fetchAllApplications,
   fetchAllConnectionsAdmin,
   fetchAllParticipants,
@@ -30,8 +31,10 @@ import {
   fetchRoles,
   initializeProgrammeAndEditions,
   issueCertificateRecord,
+  logAuditEvent,
   publishIssuerKey,
   removeRole,
+  resetParticipantDatabase,
   reviewApplication,
   revokeCertificate,
   saveEdition,
@@ -439,63 +442,331 @@ export function AdminApplicationsPage() {
 }
 
 export function AdminParticipantsPage() {
+  const { firebaseUser, participant, isSuperAdmin } = useAuth();
   const [list, setList] = useState<ParticipantDoc[]>([]);
   const [keys, setKeys] = useState<PublicKeyDoc[]>([]);
-  const load = () => {
-    fetchAllParticipants(true).then(setList).catch(() => {});
-    fetchAllPublicKeys().then(setKeys).catch(() => {});
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'gold'; text: string } | null>(null);
+
+  // Reset participant database options & inline confirmation
+  const [eraseApplications, setEraseApplications] = useState(true);
+  const [eraseUsers, setEraseUsers] = useState(true);
+  const [keepOwnAdminRecord, setKeepOwnAdminRecord] = useState(true);
+  const [eraseCryptoActivity, setEraseCryptoActivity] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [busyBackup, setBusyBackup] = useState(false);
+  const [busyReset, setBusyReset] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [p, k] = await Promise.all([
+        fetchAllParticipants(true).catch(() => []),
+        fetchAllPublicKeys().catch(() => []),
+      ]);
+      setList(p);
+      setKeys(k);
+    } finally {
+      setLoading(false);
+    }
   };
+
   useEffect(() => { load(); }, []);
+
+  const handleBackup = async () => {
+    setBusyBackup(true);
+    setNotice(null);
+    try {
+      const { counts } = await exportParticipantsBackupJson({
+        includeApplications: eraseApplications,
+        includeUsers: eraseUsers,
+        includeCryptoActivity: eraseCryptoActivity,
+      });
+      const summary = Object.entries(counts)
+        .map(([k, v]) => `${v} ${k}`)
+        .join(', ');
+      setNotice({ tone: 'gold', text: `JSON backup downloaded (${summary}).` });
+    } catch (err) {
+      setNotice({ tone: 'danger', text: err instanceof Error ? err.message : 'Unable to export backup.' });
+    } finally {
+      setBusyBackup(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!firebaseUser || !isSuperAdmin || confirmText.trim().toUpperCase() !== 'ERASE') return;
+    setBusyReset(true);
+    setNotice(null);
+    try {
+      const res = await resetParticipantDatabase({
+        currentAdminUid: firebaseUser.uid,
+        currentAdminParticipantId: participant?.participantId,
+        keepOwnAdminRecord,
+        eraseApplications,
+        eraseUsers,
+        eraseCryptoActivity,
+        actorLabel: participant?.displayName || firebaseUser.email || 'Super Admin',
+      });
+      setConfirmOpen(false);
+      setConfirmText('');
+      await load();
+      const parts = [
+        `${res.participantsDeleted} participants`,
+        ...(eraseApplications ? [`${res.applicationsDeleted} applications`] : []),
+        ...(eraseUsers ? [`${res.usersDeleted} user profiles`] : []),
+        ...(eraseCryptoActivity
+          ? [
+              `${res.keysDeleted} keys`,
+              `${res.challengesDeleted} challenges`,
+              `${res.connectionsDeleted} connections`,
+              `${res.exchangeCodesDeleted} QR codes`,
+              `${res.deletionRequestsDeleted} deletion requests`,
+            ]
+          : []),
+      ];
+      setNotice({
+        tone: 'success',
+        text: `Participant database cleared for a fresh start. Erased: ${parts.join(', ')}. Programme, 16 editions, roles, deadline settings, audit logs, certificates, and revocations remain intact.`,
+      });
+    } catch (err) {
+      setNotice({ tone: 'danger', text: err instanceof Error ? err.message : 'Failed to erase participant records.' });
+    } finally {
+      setBusyReset(false);
+    }
+  };
 
   return (
     <StaffGate>
       <WorkspaceLayout section="admin" title="Participant Directory" subtitle="Minimal programme identity records without private emails or phone numbers.">
-        <div className="overflow-x-auto border border-[#232730]">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-[#111317] text-xs font-mono text-[#6B7280] border-b border-[#232730]">
-              <tr>
-                <th className="py-3 px-4">ID</th>
-                <th className="py-3 px-4">Display Name</th>
-                <th className="py-3 px-4">Eligibility</th>
-                <th className="py-3 px-4">Active Key / PoP</th>
-                <th className="py-3 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#232730]">
-              {list.map((p) => {
-                const k = keys.find((item) => item.keyId === p.activeKeyId);
-                return (
-                  <tr key={p.participantId}>
-                    <td className="py-3 px-4 font-mono text-xs text-[#DFC07D]">{p.participantId}</td>
-                    <td className="py-3 px-4 text-[#E6E6E9]">{p.displayName}</td>
-                    <td className="py-3 px-4 text-xs capitalize text-[#9CA3AF]">{p.eligibilityStatus}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-[#9CA3AF]">
-                      {k ? `${shortFingerprint(k.fingerprint)} · ${k.popStatus}` : 'None'}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <select
-                        value={p.eligibilityStatus}
-                        onChange={async (e) => {
-                          await updateParticipantProfile(p.participantId, {
-                            eligibilityStatus: e.target.value as ParticipantDoc['eligibilityStatus'],
-                          });
-                          load();
-                        }}
-                        className="px-2 py-1 bg-[#0B0C0E] border border-[#232730] text-xs text-[#E6E6E9]"
-                      >
-                        <option value="unreviewed">unreviewed</option>
-                        <option value="eligible">eligible</option>
-                        <option value="restricted">restricted</option>
-                      </select>
-                    </td>
-                  </tr>
-                );
-              })}
-              {list.length === 0 && (
-                <tr><td colSpan={5} className="py-8 text-center text-[#6B7280]">No participants registered yet.</td></tr>
+        <div className="space-y-8">
+          {notice && <StatusNotice tone={notice.tone}>{notice.text}</StatusNotice>}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-mono text-[#9CA3AF] tabular-nums">
+              {loading ? 'Loading records...' : `${list.length} participant record${list.length === 1 ? '' : 's'} loaded`}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => load()}
+                className="px-3 py-1.5 text-xs border border-[#232730] text-[#E6E6E9] hover:border-[#C6A259] cursor-pointer"
+              >
+                Refresh
+              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={busyBackup}
+                  onClick={handleBackup}
+                  className="px-3 py-1.5 text-xs border border-[#232730] text-[#DFC07D] hover:border-[#C6A259] disabled:opacity-50 cursor-pointer"
+                >
+                  {busyBackup ? 'Exporting...' : 'Export Backup (JSON)'}
+                </button>
               )}
-            </tbody>
-          </table>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto border border-[#232730]">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[#111317] text-xs font-mono text-[#6B7280] border-b border-[#232730]">
+                <tr>
+                  <th className="py-3 px-4">ID</th>
+                  <th className="py-3 px-4">Display Name</th>
+                  <th className="py-3 px-4">Eligibility</th>
+                  <th className="py-3 px-4">Active Key / PoP</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#232730]">
+                {list.map((p) => {
+                  const k = keys.find((item) => item.keyId === p.activeKeyId);
+                  return (
+                    <tr key={p.participantId}>
+                      <td className="py-3 px-4 font-mono text-xs text-[#DFC07D]">{p.participantId}</td>
+                      <td className="py-3 px-4 text-[#E6E6E9]">{p.displayName}</td>
+                      <td className="py-3 px-4 text-xs capitalize text-[#9CA3AF]">{p.eligibilityStatus}</td>
+                      <td className="py-3 px-4 font-mono text-xs text-[#9CA3AF]">
+                        {k ? `${shortFingerprint(k.fingerprint)} · ${k.popStatus}` : 'None'}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <select
+                          value={p.eligibilityStatus}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value as ParticipantDoc['eligibilityStatus'];
+                            await updateParticipantProfile(p.participantId, {
+                              eligibilityStatus: nextStatus,
+                            });
+                            await logAuditEvent({
+                              editionId: p.firstEditionId || 'EDITION-001',
+                              actorLabel: participant?.displayName || firebaseUser?.email || 'Organiser',
+                              actionType: 'participant.verification_updated',
+                              objectType: 'participant',
+                              objectId: p.participantId,
+                              result: 'success',
+                              summary: `Updated participant ${p.participantId} eligibility to ${nextStatus}.`,
+                              isPublic: false,
+                            });
+                            load();
+                          }}
+                          className="px-2 py-1 bg-[#0B0C0E] border border-[#232730] text-xs text-[#E6E6E9]"
+                        >
+                          <option value="unreviewed">unreviewed</option>
+                          <option value="eligible">eligible</option>
+                          <option value="restricted">restricted</option>
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {list.length === 0 && (
+                  <tr><td colSpan={5} className="py-8 text-center text-[#6B7280]">No participants registered yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <section className="border border-[#7F2929]/70 bg-[#140E0E] p-6 space-y-5">
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#FCA5A5]">Super-Admin Action</p>
+              <h2 className="text-base font-semibold text-[#E6E6E9]">Reset Participant Database</h2>
+              <p className="text-xs text-[#9CA3AF] leading-relaxed max-w-3xl">
+                Permanently erase old participant records to start fresh. Your programme configuration, 16 editions,
+                deadline settings, organiser roles, tamper-evident audit logs, issued certificates, revocations, and
+                SOCIAL//LINK launch lock are preserved.
+              </p>
+            </div>
+
+            {!isSuperAdmin ? (
+              <p className="text-xs text-[#FCA5A5]">
+                Only Super-Admin accounts can erase the participant database. Sign in with the programme owner account to use this action.
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-[#E6E6E9]">
+                  <label className="flex items-start gap-2.5 p-3 border border-[#232730] bg-[#0B0C0E]/60">
+                    <input type="checkbox" checked readOnly className="mt-0.5 accent-[#C6A259]" />
+                    <span>
+                      <strong className="block text-[#E6E6E9]">Participant Directory (participants)</strong>
+                      <span className="text-[#9CA3AF]">Always erased when resetting for a fresh list.</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-3 border border-[#232730] bg-[#0B0C0E]/60 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eraseApplications}
+                      onChange={(e) => setEraseApplications(e.target.checked)}
+                      className="mt-0.5 accent-[#C6A259]"
+                    />
+                    <span>
+                      <strong className="block text-[#E6E6E9]">Applications (applications)</strong>
+                      <span className="text-[#9CA3AF]">Clears all previously submitted edition applications.</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-3 border border-[#232730] bg-[#0B0C0E]/60 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eraseUsers}
+                      onChange={(e) => setEraseUsers(e.target.checked)}
+                      className="mt-0.5 accent-[#C6A259]"
+                    />
+                    <span>
+                      <strong className="block text-[#E6E6E9]">Non-Admin Account Profiles (users)</strong>
+                      <span className="text-[#9CA3AF]">Gives returning people a brand-new participant ID on next sign-in.</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-3 border border-[#232730] bg-[#0B0C0E]/60 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={keepOwnAdminRecord}
+                      onChange={(e) => setKeepOwnAdminRecord(e.target.checked)}
+                      className="mt-0.5 accent-[#C6A259]"
+                    />
+                    <span>
+                      <strong className="block text-[#E6E6E9]">Keep My Super-Admin Record</strong>
+                      <span className="text-[#9CA3AF]">Preserves your own participant profile in the directory.</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-3 border border-[#232730] bg-[#0B0C0E]/60 cursor-pointer md:col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={eraseCryptoActivity}
+                      onChange={(e) => setEraseCryptoActivity(e.target.checked)}
+                      className="mt-0.5 accent-[#C6A259]"
+                    />
+                    <span>
+                      <strong className="block text-[#E6E6E9]">Also Erase Ceremony Keys &amp; Activity (optional)</strong>
+                      <span className="text-[#9CA3AF]">
+                        Deletes public keys, PoP challenges, connections, QR exchange codes, and deletion requests. Issued certificates and revocations are never deleted.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={busyBackup || busyReset}
+                    onClick={handleBackup}
+                    className="px-4 py-2 text-xs border border-[#232730] bg-[#111317] text-[#DFC07D] hover:border-[#C6A259] disabled:opacity-50 cursor-pointer"
+                  >
+                    {busyBackup ? 'Exporting Backup...' : '1. Download JSON Backup First'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyReset}
+                    onClick={() => {
+                      setConfirmText('');
+                      setConfirmOpen(true);
+                    }}
+                    className="px-4 py-2 text-xs font-semibold bg-[#7F2929] text-[#FEE2E2] hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                  >
+                    2. Erase Selected Data
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+
+          {confirmOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+              <div className="w-full max-w-md border border-[#7F2929] bg-[#111317] p-6 space-y-4">
+                <h3 className="text-base font-semibold text-[#E6E6E9]">Confirm Permanent Database Reset</h3>
+                <p className="text-xs text-[#9CA3AF] leading-relaxed">
+                  This will permanently delete the selected Firestore records. This action cannot be undone unless you downloaded a backup first.
+                  Type <span className="font-mono text-[#FCA5A5] font-semibold">ERASE</span> below to confirm.
+                </p>
+                <input
+                  autoFocus
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  placeholder="Type ERASE to confirm"
+                  className="w-full px-3 py-2 bg-[#0B0C0E] border border-[#232730] font-mono text-sm text-[#E6E6E9] focus:outline-none focus:border-[#FCA5A5]"
+                />
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={busyReset}
+                    onClick={() => {
+                      setConfirmOpen(false);
+                      setConfirmText('');
+                    }}
+                    className="px-4 py-2 text-xs border border-[#232730] text-[#9CA3AF] hover:text-[#E6E6E9] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyReset || confirmText.trim().toUpperCase() !== 'ERASE'}
+                    onClick={handleReset}
+                    className="px-4 py-2 text-xs font-semibold bg-[#7F2929] text-[#FEE2E2] hover:bg-[#991B1B] disabled:opacity-40 cursor-pointer"
+                  >
+                    {busyReset ? 'Erasing...' : 'Permanently Erase'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </WorkspaceLayout>
     </StaffGate>

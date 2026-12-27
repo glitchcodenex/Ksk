@@ -784,6 +784,82 @@ async function startServer() {
     }
   });
 
+  // ── Immutable Server-Time Launch Status (No Client/Admin Override) ────────
+  const SOCIAL_LINK_LAUNCH_AT_ISO = '2027-01-01T00:00:00+05:30';
+  const SOCIAL_LINK_LAUNCH_TIMEZONE = 'Asia/Kolkata';
+  const SOCIAL_LINK_LAUNCH_AT_MS = Date.parse(SOCIAL_LINK_LAUNCH_AT_ISO);
+
+  app.get('/api/time/launch-status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    const serverNowMs = Date.now();
+    const remainingMs = Math.max(0, SOCIAL_LINK_LAUNCH_AT_MS - serverNowMs);
+    res.json({
+      serverNowMs,
+      serverNowIso: new Date(serverNowMs).toISOString(),
+      socialLinkLaunchAtIso: SOCIAL_LINK_LAUNCH_AT_ISO,
+      socialLinkLaunchAtMs: SOCIAL_LINK_LAUNCH_AT_MS,
+      timezone: SOCIAL_LINK_LAUNCH_TIMEZONE,
+      socialLinkLive: serverNowMs >= SOCIAL_LINK_LAUNCH_AT_MS,
+      remainingMs,
+    });
+  });
+
+  // ── Server-Side SOCIAL//LINK Access Verification (No Manual Override) ─────
+  app.get('/api/social/access-status', requireAuth, (req: AuthedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const serverNowMs = Date.now();
+    const socialLinkLive = serverNowMs >= SOCIAL_LINK_LAUNCH_AT_MS;
+    const emailVerified = Boolean(req.caller?.emailVerified);
+    const authorized = socialLinkLive && emailVerified;
+    res.json({
+      authorized,
+      emailVerified,
+      socialLinkLive,
+      serverNowMs,
+      launchAtIso: SOCIAL_LINK_LAUNCH_AT_ISO,
+      remainingMs: Math.max(0, SOCIAL_LINK_LAUNCH_AT_MS - serverNowMs),
+      reason: !socialLinkLive
+        ? 'SOCIAL//LINK opens automatically on 1 January 2027, 12:00 AM IST.'
+        : !emailVerified
+        ? 'A verified email account is required to access SOCIAL//LINK.'
+        : 'Access authorized.',
+    });
+  });
+
+  // ── Server-Verified Launch Announcement (No Fake Scheduled Job) ───────────
+  app.get('/api/bulletin/launch-announcement', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const serverNowMs = Date.now();
+    const isLive = serverNowMs >= SOCIAL_LINK_LAUNCH_AT_MS;
+    if (!isLive) {
+      res.json({
+        available: false,
+        launchAtIso: SOCIAL_LINK_LAUNCH_AT_ISO,
+        remainingMs: Math.max(0, SOCIAL_LINK_LAUNCH_AT_MS - serverNowMs),
+      });
+      return;
+    }
+    res.json({
+      available: true,
+      serverNowMs,
+      announcement: {
+        announcementId: 'ANN-SOCIAL-LINK-LAUNCH',
+        title: 'SOCIAL//LINK IS NOW LIVE',
+        description:
+          'The next chapter of IDENTITY//ZERO begins here.\n\nSOCIAL//LINK is officially open. Connect with fellow verified participants, discover projects, share your interests and build meaningful connections within the community.\n\nYour identity. Your network. Your connections.',
+        category: 'SOCIAL//LINK',
+        publishedAt: SOCIAL_LINK_LAUNCH_AT_ISO,
+        authorName: 'IDENTITY//ZERO Programme Committee',
+        priority: 'important',
+        pinned: true,
+        status: 'published',
+        audience: 'all_verified',
+      },
+    });
+  });
+
   // ── Vite Dev Middleware / Production Static Assets ────────────────────────
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

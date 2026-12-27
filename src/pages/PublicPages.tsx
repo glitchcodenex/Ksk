@@ -1,8 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { PublicLayout, StatusNotice } from '../components/Layout';
+import { FirstKskDeadlineCard, SocialLinkLaunchPanel } from '../components/CountdownWidgets';
 import { useAuth } from '../context/AuthContext';
+import { useLaunchClock } from '../context/LaunchClockContext';
+import {
+  getDeadlineMs,
+  subscribeFirstKskConfig,
+  type CeremonyConfigDoc,
+} from '../lib/ceremonyConfigService';
+import { computeFirstKskState } from '../lib/timeUtils';
 import {
   downloadJson,
   fetchAuditEvents,
@@ -152,6 +160,13 @@ export function HomePage() {
             <p className="text-2xl font-semibold text-[#DFC07D] tabular-nums">{activeEdition.editionId}</p>
             <p className="text-xs text-[#9CA3AF] mt-1 capitalize">{activeEdition.status.replace('-', ' ')}</p>
           </div>
+        </div>
+      </section>
+
+      {/* SOCIAL//LINK Official Launch Countdown */}
+      <section className="border-b border-[#232730]">
+        <div className="max-w-6xl mx-auto px-6 py-12 lg:py-16">
+          <SocialLinkLaunchPanel compact />
         </div>
       </section>
 
@@ -473,8 +488,11 @@ export function EditionsPage() {
 
 export function JoinPage() {
   const { authReady, firebaseUser, participant, signInWithGoogle } = useAuth();
+  const { serverNowMs, status: clockStatus } = useLaunchClock();
   const navigate = useNavigate();
+  const formRef = useRef<HTMLDivElement | null>(null);
   const [editions, setEditions] = useState<EditionDoc[]>(DEFAULT_EDITIONS_TEMPLATE);
+  const [firstKskCfg, setFirstKskCfg] = useState<CeremonyConfigDoc | null>(null);
   const [myApps, setMyApps] = useState<ApplicationDoc[]>([]);
   const [editionId, setEditionId] = useState('EDITION-001');
   const [displayName, setDisplayName] = useState('');
@@ -496,6 +514,8 @@ export function JoinPage() {
         }
       })
       .catch(() => {});
+    const unsub = subscribeFirstKskConfig(setFirstKskCfg);
+    return () => unsub();
   }, []);
 
   useEffect(() => {
@@ -505,10 +525,26 @@ export function JoinPage() {
     }
   }, [firebaseUser, participant]);
 
+  const firstKskEdition = editions.find((e) => e.editionId === 'EDITION-001') || editions[0];
+  const firstKskEval = computeFirstKskState({
+    serverTimeVerified: clockStatus !== 'verifying' && clockStatus !== 'error' && serverNowMs !== null,
+    serverNowMs,
+    registrationStatus: firstKskCfg?.registrationStatus || 'OPEN',
+    deadlineMs: getDeadlineMs(firstKskCfg),
+  });
+  const selectedEditionClosed = editionId === 'EDITION-001' && !firstKskEval.isOpen;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser || !participant) return;
     setFeedback(null);
+    if (selectedEditionClosed) {
+      setFeedback({
+        tone: 'danger',
+        text: 'Registration for the First Key Signing Ceremony (EDITION-001) is currently closed.',
+      });
+      return;
+    }
     if (!consent) {
       setFeedback({ tone: 'danger', text: 'Please acknowledge the data minimization and independence notice.' });
       return;
@@ -547,7 +583,7 @@ export function JoinPage() {
 
   return (
     <PublicLayout>
-      <div className="max-w-3xl mx-auto px-6 py-16 space-y-10">
+      <div className="max-w-4xl mx-auto px-6 py-16 space-y-10">
         <header className="pb-6 border-b border-[#232730]">
           <p className="text-xs font-mono text-[#C6A259] mb-2">Join the Network</p>
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">Apply for an Edition</h1>
@@ -556,6 +592,19 @@ export function JoinPage() {
           </p>
         </header>
 
+        {/* FIRST KSK — Live Registration Deadline Timer */}
+        <FirstKskDeadlineCard
+          config={firstKskCfg}
+          editionTitle={firstKskEdition.title}
+          editionSummary={firstKskEdition.summary}
+          editionTarget={firstKskEdition.targetParticipants}
+          onRegisterClick={() => {
+            setEditionId('EDITION-001');
+            formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+
+        <div ref={formRef}>
         {!authReady ? (
           <p className="text-sm text-[#6B7280]">Checking authentication state...</p>
         ) : !firebaseUser ? (
@@ -590,6 +639,12 @@ export function JoinPage() {
                 Open Participant Portal
               </button>
             </div>
+
+            {selectedEditionClosed && (
+              <StatusNotice tone="danger" title="Registration Closed for EDITION-001">
+                New applications for the First Key Signing Ceremony are disabled. Previously submitted applications remain preserved below.
+              </StatusNotice>
+            )}
 
             {feedback && (
               <StatusNotice tone={feedback.tone}>{feedback.text}</StatusNotice>
@@ -687,14 +742,21 @@ export function JoinPage() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold bg-[#C6A259] text-[#0B0C0E] hover:bg-[#DFC07D] disabled:opacity-50 cursor-pointer"
+              disabled={submitting || selectedEditionClosed}
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold bg-[#C6A259] text-[#0B0C0E] hover:bg-[#DFC07D] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Check className="w-4 h-4" />
-              <span>{submitting ? 'Submitting...' : 'Submit Application'}</span>
+              <span>
+                {selectedEditionClosed
+                  ? 'Registration Closed'
+                  : submitting
+                  ? 'Submitting...'
+                  : 'Submit Application'}
+              </span>
             </button>
           </form>
         )}
+        </div>
 
         {myApps.length > 0 && (
           <section className="space-y-4">

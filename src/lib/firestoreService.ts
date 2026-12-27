@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -9,9 +10,13 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
 import { computeAuditHash, generateRandomId } from './crypto';
@@ -950,3 +955,160 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ─── Super-Admin Fresh Reset & Backup Helpers ───────────────────────────────
+export interface ResetParticipantDbOptions {
+  currentAdminUid: string;
+  currentAdminParticipantId?: string;
+  keepOwnAdminRecord: boolean;
+  eraseApplications: boolean;
+  eraseUsers: boolean;
+  eraseCryptoActivity: boolean;
+  actorLabel: string;
+}
+
+export interface ResetParticipantDbResult {
+  participantsDeleted: number;
+  applicationsDeleted: number;
+  usersDeleted: number;
+  keysDeleted: number;
+  challengesDeleted: number;
+  connectionsDeleted: number;
+  exchangeCodesDeleted: number;
+  deletionRequestsDeleted: number;
+}
+
+async function fetchAllDocsPaged(collectionName: string, pageSize = 250): Promise<QueryDocumentSnapshot[]> {
+  const results: QueryDocumentSnapshot[] = [];
+  let lastDocId: string | null = null;
+  while (true) {
+    const colRef = collection(db, collectionName);
+    const q: Query = lastDocId
+      ? query(colRef, orderBy(documentId()), startAfter(lastDocId), limit(pageSize))
+      : query(colRef, orderBy(documentId()), limit(pageSize));
+    const snap: QuerySnapshot = await getDocs(q);
+    if (snap.empty) break;
+    results.push(...snap.docs);
+    if (snap.docs.length < pageSize) break;
+    lastDocId = snap.docs[snap.docs.length - 1].id;
+  }
+  return results;
+}
+
+async function deleteDocsInBatches(
+  collectionName: string,
+  shouldDelete: (snap: QueryDocumentSnapshot) => boolean,
+  batchSize = 250
+): Promise<number> {
+  const docs = await fetchAllDocsPaged(collectionName, batchSize);
+  const targets = docs.filter(shouldDelete);
+  let deleted = 0;
+  for (let i = 0; i < targets.length; i += batchSize) {
+    const slice = targets.slice(i, i + batchSize);
+    const batch = writeBatch(db);
+    for (const d of slice) {
+      batch.delete(d.ref);
+    }
+    await batch.commit();
+    deleted += slice.length;
+  }
+  return deleted;
+}
+
+export async function exportParticipantsBackupJson(options: {
+  includeApplications: boolean;
+  includeUsers: boolean;
+  includeCryptoActivity: boolean;
+}): Promise<{ counts: Record<string, number> }> {
+  const payload: Record<string, unknown> = {
+    exportedAt: new Date().toISOString(),
+    programmeId: PROGRAMME_ID,
+    note: 'Pre-reset backup snapshot exported from IDENTITY//ZERO Admin Console.',
+  };
+  const counts: Record<string, number> = {};
+
+  const participants = (await fetchAllDocsPaged('participants')).map((d) => ({ id: d.id, ...d.data() }));
+  payload.participants = participants;
+  counts.participants = participants.length;
+
+  if (options.includeApplications) {
+    const applications = (await fetchAllDocsPaged('applications')).map((d) => ({ id: d.id, ...d.data() }));
+    payload.applications = applications;
+    counts.applications = applications.length;
+  }
+
+  if (options.includeUsers) {
+    const users = (await fetchAllDocsPaged('users')).map((d) => ({ id: d.id, ...d.data() }));
+    payload.users = users;
+    counts.users = users.length;
+  }
+
+  if (options.includeCryptoActivity) {
+    for (const col of ['keys', 'challenges', 'connections', 'exchangeCodes', 'deletionRequests'] as const) {
+      const items = (await fetchAllDocsPaged(col)).map((d) => ({ id: d.id, ...d.data() }));
+      payload[col] = items;
+      counts[col] = items.length;
+    }
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  downloadJson(`identity-zero-participants-backup-${stamp}.json`, payload);
+  return { counts };
+}
+
+export async function resetParticipantDatabase(
+  options: ResetParticipantDbOptions
+): Promise<ResetParticipantDbResult> {
+  const result: ResetParticipantDbResult = {
+    participantsDeleted: 0,
+    applicationsDeleted: 0,
+    usersDeleted: 0,
+    keysDeleted: 0,
+    challengesDeleted: 0,
+    connectionsDeleted: 0,
+    exchangeCodesDeleted: 0,
+    deletionRequestsDeleted: 0,
+  };
+
+  try {
+    result.participantsDeleted = await deleteDocsInBatches('participants', (d) => {
+      if (!options.keepOwnAdminRecord) return true;
+      const data = d.data() as Partial<ParticipantDoc>;
+      if (data.ownerUid === options.currentAdminUid) return false;
+      if (options.currentAdminParticipantId && d.id === options.currentAdminParticipantId) return false;
+      return true;
+    });
+
+    if (options.eraseApplications) {
+      result.applicationsDeleted = await deleteDocsInBatches('applications', () => true);
+    }
+
+    if (options.eraseUsers) {
+      // Security rules enforce uid != request.auth.uid so the active admin account doc is always preserved
+      result.usersDeleted = await deleteDocsInBatches('users', (d) => d.id !== options.currentAdminUid);
+    }
+
+    if (options.eraseCryptoActivity) {
+      result.keysDeleted = await deleteDocsInBatches('keys', () => true);
+      result.challengesDeleted = await deleteDocsInBatches('challenges', () => true);
+      result.connectionsDeleted = await deleteDocsInBatches('connections', () => true);
+      result.exchangeCodesDeleted = await deleteDocsInBatches('exchangeCodes', () => true);
+      result.deletionRequestsDeleted = await deleteDocsInBatches('deletionRequests', () => true);
+    }
+
+    await logAuditEvent({
+      actorLabel: options.actorLabel,
+      actionType: 'database.participants_reset',
+      objectType: 'database',
+      objectId: 'participants',
+      result: 'success',
+      summary: `Reset participant database: ${result.participantsDeleted} participants, ${result.applicationsDeleted} apps, ${result.usersDeleted} users, ${result.keysDeleted} keys, ${result.connectionsDeleted} connections erased.`,
+      isPublic: false,
+    });
+
+    return result;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'participants');
+  }
+}
+

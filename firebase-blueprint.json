@@ -477,6 +477,92 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["invitationId", "title", "ceremonyId", "editionNumber", "programmeYear", "platform", "audience", "tone", "message", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Immutable read-only system launch configuration (e.g. SOCIAL//LINK launch timestamp). Writes denied in Firestore rules.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 64 },
+        "socialLinkLaunchAtIso": { "type": "string", "maxLength": 64 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "immutable": { "type": "boolean" }
+      },
+      "required": ["configId", "socialLinkLaunchAtIso", "timezone", "immutable"]
+    },
+    "CeremonyConfig": {
+      "title": "CeremonyConfig",
+      "description": "Organiser-controlled ceremony registration deadline and status configuration (e.g. ceremonies/first-ksk).",
+      "type": "object",
+      "properties": {
+        "ceremonyId": { "type": "string", "maxLength": 64 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 140 },
+        "registrationStatus": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "registrationDeadline": { "type": "string", "format": "date-time" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "announcement": { "type": "string", "maxLength": 600 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ceremonyId", "editionId", "registrationStatus", "timezone", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "ZERO//BULLETIN official announcement managed by authorised organisers.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "enum": ["GENERAL", "CEREMONY", "SOCIAL//LINK", "REGISTRATION", "IMPORTANT", "EDITION UPDATES"] },
+        "coverImageUrl": { "type": "string", "maxLength": 320 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "priority": { "type": "string", "enum": ["normal", "important", "urgent"] },
+        "externalLink": { "type": "string", "maxLength": 320 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "pinned": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "audience": { "type": "string", "enum": ["all_verified", "first_ksk", "specific_edition", "social_link", "selected_groups"] },
+        "targetEditionId": { "type": "string", "maxLength": 32 },
+        "selectedGroups": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcementId", "title", "description", "category", "authorUid", "authorName", "priority", "pinned", "status", "audience", "createdAt", "updatedAt"]
+    },
+    "AnnouncementRead": {
+      "title": "AnnouncementRead",
+      "description": "Immutable per-participant read receipt for ZERO//BULLETIN announcements.",
+      "type": "object",
+      "properties": {
+        "readId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "announcementId": { "type": "string", "maxLength": 64 },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["readId", "uid", "announcementId", "readAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Deduplicated in-app notification for an authenticated participant.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["important_announcement", "first_ksk_open", "deadline_approaching", "social_link_live", "edition_announcement"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "href": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["normal", "important", "urgent"] },
+        "sourceKey": { "type": "string", "maxLength": 80 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "uid", "type", "title", "message", "href", "priority", "sourceKey", "read", "createdAt"]
     }
   },
   "firestore": {
@@ -571,6 +657,26 @@
     "/invitations/{invitationId}": {
       "schema": { "$ref": "#/entities/Invitation" },
       "description": "Organizer-only ceremony invitation studio drafts and saved messages."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Read-only immutable system launch parameters enforced alongside Firestore request.time."
+    },
+    "/ceremonies/{ceremonyId}": {
+      "schema": { "$ref": "#/entities/CeremonyConfig" },
+      "description": "Organiser-configured ceremony registration deadline and OPEN/CLOSED status."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "ZERO//BULLETIN announcements (drafts restricted to organisers)."
+    },
+    "/announcementReads/{readId}": {
+      "schema": { "$ref": "#/entities/AnnouncementRead" },
+      "description": "Immutable read receipts per user and announcement."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Deduplicated in-app notifications isolated to each recipient."
     }
   }
 }

@@ -380,7 +380,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().participantId == existing().participantId
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
-      allow delete: if isSuperAdmin() && isValidId(uid);
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
     }
 
     match /participants/{participantId} {
@@ -412,7 +412,7 @@ service cloud.firestore {
               'editionIds', 'updatedAt'
             ]))
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin() && isValidId(participantId);
     }
 
     match /applications/{applicationId} {
@@ -427,14 +427,15 @@ service cloud.firestore {
         && !('reviewedByUid' in incoming())
         && incoming().createdAt == request.time
         && (incoming().editionId.matches('^EDITION-(00[1-9]|01[0-6])$')
-          || exists(/databases/$(database)/documents/editions/$(incoming().editionId)));
+          || exists(/databases/$(database)/documents/editions/$(incoming().editionId)))
+        && (incoming().editionId != 'EDITION-001' || isFirstKskRegistrationOpen());
       allow update: if isOrganizer() && isValidId(applicationId)
         && isValidApplication(incoming(), applicationId)
         && incoming().createdAt == existing().createdAt
         && incoming().applicantUid == existing().applicantUid
         && incoming().editionId == existing().editionId
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNotes', 'reviewedByUid', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isSuperAdmin() && isValidId(applicationId);
     }
 
     match /keys/{keyId} {
@@ -469,7 +470,7 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['popStatus', 'popVerifiedAt', 'popReceiptId', 'updatedAt']))
           ))
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin() && isValidId(keyId);
     }
 
     match /challenges/{challengeId} {
@@ -490,7 +491,7 @@ service cloud.firestore {
         && incoming().status in ['consumed', 'expired', 'failed']
         && (existing().ownerUid == request.auth.uid || isStaff())
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiptId', 'verifierMode', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isSuperAdmin() && isValidId(challengeId);
     }
 
     match /issuerKeys/{keyId} {
@@ -573,7 +574,7 @@ service cloud.firestore {
             && incoming().status in ['removed', 'blocked']
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin() && isValidId(connectionId);
     }
 
     match /revocations/{revocationId} {
@@ -618,6 +619,61 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().requesterUid == existing().requesterUid
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(requestId);
+    }
+
+    // ─── Time-Lock & Ceremony Config Helpers (Server request.time only) ──────
+    // Immutable SOCIAL//LINK launch: 2027-01-01T00:00:00+05:30 = 2026-12-31T18:30:00Z
+    function isSocialLinkLaunched() {
+      return request.time >= (timestamp.date(2026, 12, 31) + duration.value(66600, 's'));
+    }
+
+    function isFirstKskRegistrationOpen() {
+      let path = /databases/$(database)/documents/ceremonies/first-ksk;
+      return !exists(path) || (
+        get(path).data.registrationStatus == 'OPEN'
+        && (
+          !('registrationDeadline' in get(path).data)
+          || get(path).data.registrationDeadline == null
+          || request.time < get(path).data.registrationDeadline
+        )
+      );
+    }
+
+    function isValidCeremonyConfig(data, ceremonyId) {
+      return data.keys().hasAll([
+          'ceremonyId', 'editionId', 'title', 'timezone',
+          'registrationStatus', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'ceremonyId', 'editionId', 'title', 'registrationDeadline',
+          'registrationDeadlineIso', 'timezone', 'registrationStatus',
+          'announcement', 'updatedAt', 'updatedBy'
+        ])
+        && data.ceremonyId == ceremonyId
+        && data.editionId is string && data.editionId.matches('^EDITION-(00[1-9]|01[0-6])$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('registrationDeadline' in data) || data.registrationDeadline == null || data.registrationDeadline is timestamp)
+        && isOptString(data, 'registrationDeadlineIso', 64)
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && data.registrationStatus in ['OPEN', 'CLOSED']
+        && isOptString(data, 'announcement', 400)
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    // Immutable public system config (cannot be altered through normal app operations)
+    match /systemConfig/{configId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Organiser-configurable ceremony registration deadline settings
+    match /ceremonies/{ceremonyId} {
+      allow get: if isValidId(ceremonyId);
+      allow list: if true;
+      allow create, update: if isOrganizer() && isValidId(ceremonyId)
+        && isValidCeremonyConfig(incoming(), ceremonyId);
       allow delete: if false;
     }
 
@@ -723,21 +779,21 @@ service cloud.firestore {
     }
 
     match /socialProfiles/{uid} {
-      allow get: if isVerified() && isValidId(uid) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(uid) && (
         request.auth.uid == uid ||
         isStaff() ||
         existing().visibility == 'participants' ||
         (existing().visibility == 'connections' && isSocialConnected(request.auth.uid, uid))
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         existing().uid == request.auth.uid ||
         isStaff() ||
         (existing().discoverable == true && existing().visibility == 'participants')
       );
-      allow create: if isVerified() && isValidId(uid) && request.auth.uid == uid
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(uid) && request.auth.uid == uid
         && isValidSocialProfile(incoming(), uid)
         && incoming().createdAt == request.time;
-      allow update: if isVerified() && isValidId(uid) && request.auth.uid == uid
+      allow update: if isSocialLinkLaunched() && isVerified() && isValidId(uid) && request.auth.uid == uid
         && isValidSocialProfile(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().participantId == existing().participantId
@@ -746,9 +802,9 @@ service cloud.firestore {
     }
 
     match /socialQrTokens/{tokenId} {
-      allow get: if isVerified() && isValidId(tokenId);
-      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isStaff());
-      allow create: if isVerified() && isValidId(tokenId)
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(tokenId);
+      allow list: if isSocialLinkLaunched() && isVerified() && (existing().ownerUid == request.auth.uid || isStaff());
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(tokenId)
         && incoming().keys().hasAll(['tokenId', 'ownerUid', 'participantId', 'active', 'createdAt'])
         && incoming().keys().hasOnly(['tokenId', 'ownerUid', 'participantId', 'active', 'createdAt'])
         && incoming().tokenId == tokenId
@@ -756,58 +812,58 @@ service cloud.firestore {
         && isValidId(incoming().participantId)
         && incoming().active is bool
         && incoming().createdAt == request.time;
-      allow update: if isVerified() && isValidId(tokenId)
+      allow update: if isSocialLinkLaunched() && isVerified() && isValidId(tokenId)
         && existing().ownerUid == request.auth.uid
         && incoming().ownerUid == existing().ownerUid
         && incoming().participantId == existing().participantId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['active']);
-      allow delete: if isVerified() && isValidId(tokenId) && existing().ownerUid == request.auth.uid;
+      allow delete: if isSocialLinkLaunched() && isVerified() && isValidId(tokenId) && existing().ownerUid == request.auth.uid;
     }
 
     match /socialProjects/{projectId} {
-      allow get: if isVerified() && isValidId(projectId) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(projectId) && (
         existing().ownerUid == request.auth.uid ||
         isStaff() ||
         existing().visibility == 'participants' ||
         (existing().visibility == 'connections' && isSocialConnected(request.auth.uid, existing().ownerUid))
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         existing().ownerUid == request.auth.uid ||
         isStaff() ||
         existing().visibility == 'participants'
       );
-      allow create: if isVerified() && isValidId(projectId)
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(projectId)
         && isValidSocialProject(incoming(), projectId)
         && incoming().ownerUid == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update: if isVerified() && isValidId(projectId)
+      allow update: if isSocialLinkLaunched() && isVerified() && isValidId(projectId)
         && isValidSocialProject(incoming(), projectId)
         && existing().ownerUid == request.auth.uid
         && incoming().ownerUid == existing().ownerUid
         && incoming().participantId == existing().participantId
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isVerified() && isValidId(projectId)
+      allow delete: if isSocialLinkLaunched() && isVerified() && isValidId(projectId)
         && (existing().ownerUid == request.auth.uid || isStaff());
     }
 
     match /socialRequests/{requestId} {
-      allow get: if isVerified() && isValidId(requestId) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(requestId) && (
         existing().senderUid == request.auth.uid ||
         existing().receiverUid == request.auth.uid ||
         isStaff()
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         existing().senderUid == request.auth.uid ||
         existing().receiverUid == request.auth.uid ||
         isStaff()
       );
-      allow create: if isVerified() && isValidId(requestId)
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(requestId)
         && isValidSocialRequest(incoming(), requestId)
         && incoming().senderUid == request.auth.uid
         && incoming().status == 'pending'
         && incoming().createdAt == request.time;
-      allow update: if isVerified() && isValidId(requestId)
+      allow update: if isSocialLinkLaunched() && isVerified() && isValidId(requestId)
         && isValidSocialRequest(incoming(), requestId)
         && incoming().senderUid == existing().senderUid
         && incoming().receiverUid == existing().receiverUid
@@ -830,13 +886,13 @@ service cloud.firestore {
     }
 
     match /socialConnections/{connectionId} {
-      allow get: if isVerified() && isValidId(connectionId) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(connectionId) && (
         request.auth.uid in existing().participantUids || isStaff()
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         request.auth.uid in existing().participantUids || isStaff()
       );
-      allow create: if isVerified() && isValidId(connectionId)
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(connectionId)
         && incoming().keys().hasAll(['connectionId', 'participantUids', 'participantIds', 'participantNames', 'createdAt'])
         && incoming().keys().hasOnly(['connectionId', 'participantUids', 'participantIds', 'participantNames', 'createdAt'])
         && incoming().connectionId == connectionId
@@ -849,23 +905,23 @@ service cloud.firestore {
         && incoming().participantNames is list && incoming().participantNames.size() == 2
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(connectionId) && (
+      allow delete: if isSocialLinkLaunched() && isVerified() && isValidId(connectionId) && (
         request.auth.uid in existing().participantUids || isStaff()
       );
     }
 
     match /contactExchanges/{exchangeId} {
-      allow get: if isVerified() && isValidId(exchangeId) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(exchangeId) && (
         existing().senderUid == request.auth.uid ||
         existing().receiverUid == request.auth.uid ||
         isStaff()
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         existing().senderUid == request.auth.uid ||
         existing().receiverUid == request.auth.uid ||
         isStaff()
       );
-      allow create: if isVerified() && isValidId(exchangeId)
+      allow create: if isSocialLinkLaunched() && isVerified() && isValidId(exchangeId)
         && incoming().keys().hasAll(['exchangeId', 'connectionId', 'senderUid', 'senderParticipantId', 'senderDisplayName', 'receiverUid', 'createdAt'])
         && incoming().keys().hasOnly(['exchangeId', 'connectionId', 'senderUid', 'senderParticipantId', 'senderDisplayName', 'receiverUid', 'sharedEmail', 'sharedHandle', 'note', 'createdAt'])
         && incoming().exchangeId == exchangeId
@@ -881,7 +937,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/socialConnections/$(incoming().connectionId))
         && request.auth.uid in get(/databases/$(database)/documents/socialConnections/$(incoming().connectionId)).data.participantUids;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(exchangeId) && (
+      allow delete: if isSocialLinkLaunched() && isVerified() && isValidId(exchangeId) && (
         existing().senderUid == request.auth.uid ||
         existing().receiverUid == request.auth.uid ||
         isStaff()
@@ -889,13 +945,13 @@ service cloud.firestore {
     }
 
     match /participantEditions/{recordId} {
-      allow get: if isVerified() && isValidId(recordId) && (
+      allow get: if isSocialLinkLaunched() && isVerified() && isValidId(recordId) && (
         existing().participantUid == request.auth.uid || isStaff()
       );
-      allow list: if isVerified() && (
+      allow list: if isSocialLinkLaunched() && isVerified() && (
         existing().participantUid == request.auth.uid || isStaff()
       );
-      allow create, update: if isOrganizer() && isValidId(recordId)
+      allow create, update: if isSocialLinkLaunched() && isOrganizer() && isValidId(recordId)
         && incoming().keys().hasAll(['recordId', 'participantUid', 'participantId', 'editionId', 'editionNumber', 'programmeYear', 'participationStatus', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['recordId', 'participantUid', 'participantId', 'editionId', 'editionNumber', 'programmeYear', 'participationStatus', 'note', 'createdAt', 'updatedAt'])
         && incoming().recordId == recordId
@@ -963,6 +1019,101 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt;
       allow delete: if isOrganizer() && isValidId(invitationId);
+    }
+
+    // ─── ZERO//BULLETIN & Notification Centre Rules ─────────────────────────
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll([
+          'announcementId', 'title', 'description', 'category', 'authorUid',
+          'authorName', 'priority', 'pinned', 'status', 'audience',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'announcementId', 'title', 'description', 'category', 'coverImageUrl',
+          'publishedAt', 'authorUid', 'authorName', 'priority', 'externalLink',
+          'expiresAt', 'pinned', 'status', 'audience', 'targetEditionId',
+          'selectedGroups', 'createdAt', 'updatedAt'
+        ])
+        && data.announcementId == announcementId
+        && isValidId(data.announcementId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 5000
+        && data.category in ['GENERAL', 'CEREMONY', 'SOCIAL//LINK', 'REGISTRATION', 'IMPORTANT', 'EDITION UPDATES']
+        && isSafeUrlOpt(data, 'coverImageUrl', 320)
+        && isOptString(data, 'publishedAt', 64)
+        && data.authorUid is string && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.priority in ['normal', 'important', 'urgent']
+        && isSafeUrlOpt(data, 'externalLink', 320)
+        && isOptString(data, 'expiresAt', 64)
+        && data.pinned is bool
+        && data.status in ['draft', 'published', 'archived']
+        && data.audience in ['all_verified', 'first_ksk', 'specific_edition', 'social_link', 'selected_groups']
+        && isOptString(data, 'targetEditionId', 32)
+        && (!('selectedGroups' in data) || (data.selectedGroups is list && data.selectedGroups.size() <= 10))
+        && data.updatedAt == request.time;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isOrganizer() || (
+        isVerified() && isValidId(announcementId)
+        && existing().status == 'published'
+        && (existing().audience != 'social_link' || isSocialLinkLaunched())
+      );
+      allow list: if isOrganizer() || (
+        isVerified() && existing().status == 'published'
+      );
+      allow create: if isOrganizer() && isValidId(announcementId)
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isOrganizer() && isValidId(announcementId)
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSuperAdmin() && isValidId(announcementId);
+    }
+
+    match /announcementReads/{readId} {
+      allow get: if isVerified() && isValidId(readId) && (
+        existing().uid == request.auth.uid || isOrganizer()
+      );
+      allow list: if isVerified() && (
+        existing().uid == request.auth.uid || isOrganizer()
+      );
+      allow create: if isVerified() && isValidId(readId)
+        && incoming().keys().hasAll(['readId', 'uid', 'announcementId', 'readAt'])
+        && incoming().keys().hasOnly(['readId', 'uid', 'announcementId', 'readAt'])
+        && incoming().readId == readId
+        && readId == (request.auth.uid + '_' + incoming().announcementId)
+        && incoming().uid == request.auth.uid
+        && isValidId(incoming().announcementId)
+        && incoming().readAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isVerified() && isValidId(notificationId) && existing().uid == request.auth.uid;
+      allow list: if isVerified() && existing().uid == request.auth.uid;
+      allow create: if isVerified() && isValidId(notificationId)
+        && incoming().keys().hasAll(['notificationId', 'uid', 'type', 'title', 'message', 'href', 'priority', 'sourceKey', 'read', 'createdAt'])
+        && incoming().keys().hasOnly(['notificationId', 'uid', 'type', 'title', 'message', 'href', 'priority', 'sourceKey', 'read', 'createdAt', 'readAt'])
+        && incoming().notificationId == notificationId
+        && (incoming().uid == request.auth.uid || isOrganizer())
+        && incoming().type in ['important_announcement', 'first_ksk_open', 'deadline_approaching', 'social_link_live', 'edition_announcement']
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+        && incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 400
+        && incoming().href is string && incoming().href.size() <= 200
+        && incoming().priority in ['normal', 'important', 'urgent']
+        && incoming().sourceKey is string && incoming().sourceKey.size() <= 80
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(notificationId)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'readAt'])
+        && incoming().read is bool;
+      allow delete: if isVerified() && isValidId(notificationId) && existing().uid == request.auth.uid;
     }
   }
 }
