@@ -444,6 +444,39 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recordId", "participantUid", "participantId", "editionId", "editionNumber", "programmeYear", "participationStatus", "createdAt", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Organizer-only ceremony invitation drafts, templates, and ready messages.",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "ceremonyId": { "type": "string", "maxLength": 32 },
+        "ceremonyName": { "type": "string", "maxLength": 120 },
+        "editionNumber": { "type": "number" },
+        "programmeYear": { "type": "number" },
+        "ceremonyDate": { "type": "string", "maxLength": 64 },
+        "ceremonyTime": { "type": "string", "maxLength": 64 },
+        "venue": { "type": "string", "maxLength": 240 },
+        "registrationDeadline": { "type": "string", "maxLength": 64 },
+        "registrationLink": { "type": "string", "maxLength": 300 },
+        "organiserName": { "type": "string", "maxLength": 120 },
+        "additionalInstructions": { "type": "string", "maxLength": 600 },
+        "platform": { "type": "string", "enum": ["WhatsApp", "Email", "LinkedIn", "Instagram", "General"] },
+        "audience": { "type": "string", "enum": ["New participants", "Existing participants", "Selected invitees", "General student audience"] },
+        "tone": { "type": "string", "enum": ["Formal", "Professional", "Friendly", "Inspirational", "Exclusive", "Short"] },
+        "templateId": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 6000 },
+        "sourceMode": { "type": "string", "enum": ["ai", "template", "manual"] },
+        "recipientLabel": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["DRAFT", "READY", "ARCHIVED"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invitationId", "title", "ceremonyId", "editionNumber", "programmeYear", "platform", "audience", "tone", "message", "status", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -534,6 +567,10 @@
     "/participantEditions/{recordId}": {
       "schema": { "$ref": "#/entities/ParticipantEdition" },
       "description": "Per-edition participation history across all 16 editions."
+    },
+    "/invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Organizer-only ceremony invitation studio drafts and saved messages."
     }
   }
 }

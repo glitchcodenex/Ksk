@@ -50,6 +50,7 @@ import {
   ProjectVaultPage,
   SocialConnectionsPage,
 } from './pages/SocialNetworkPages';
+import { OrganiserInvitePage } from './pages/OrganiserInvitePage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { authReady, firebaseUser } = useAuth();
@@ -119,6 +120,7 @@ export default function App() {
             <Route path="/admin/audit" element={<RequireAuth><AdminAuditPage /></RequireAuth>} />
             <Route path="/admin/reports" element={<RequireAuth><AdminReportsPage /></RequireAuth>} />
             <Route path="/admin/roles" element={<RequireAuth><AdminRolesPage /></RequireAuth>} />
+            <Route path="/admin/invite" element={<RequireAuth><OrganiserInvitePage /></RequireAuth>} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
+import { GoogleGenAI } from '@google/genai';
 import { canonicalizeJson, sha256Hex } from './src/lib/canonical.ts';
 import {
   DOMAIN_TAGS,
@@ -25,8 +26,9 @@ const isProduction =
   process.env.NODE_ENV === 'production' ||
   (Boolean(process.env.RENDER) && fs.existsSync(path.resolve(__dirname, 'dist', 'index.html')));
 
-// Load Firebase project ID from public client config if present (never contains secrets)
+// Load Firebase project ID & database ID from public client config if present (never contains secrets)
 let firebaseProjectId = process.env.FIREBASE_PROJECT_ID || '';
+let firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
 try {
   const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
   if (fs.existsSync(cfgPath)) {
@@ -34,10 +36,20 @@ try {
     if (typeof parsed.projectId === 'string') {
       firebaseProjectId = parsed.projectId;
     }
+    if (typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()) {
+      firestoreDatabaseId = parsed.firestoreDatabaseId.trim();
+    }
   }
 } catch {
   // Ignore config read errors
 }
+
+const aiClient = process.env.GEMINI_API_KEY?.trim()
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
 
 // HMAC secret for stateless challenge integrity (in-memory random fallback per session)
 const CHALLENGE_HMAC_SECRET =
@@ -590,6 +602,186 @@ async function startServer() {
       issuedAt,
       issuanceMode: 'server',
     });
+  });
+
+  // ── ORGANISER//INVITE — Server-Side RBAC Check & Gemini Generation ────────
+  const InvitationGenerateSchema = z.object({
+    ceremonyName: z.string().min(1).max(120),
+    editionNumber: z.number().int().min(1).max(16),
+    programmeYear: z.number().int().min(1).max(4),
+    ceremonyDate: z.string().max(64).optional().default(''),
+    ceremonyTime: z.string().max(64).optional().default(''),
+    venue: z.string().max(240).optional().default(''),
+    registrationDeadline: z.string().max(64).optional().default(''),
+    registrationLink: z.string().max(300).optional().default(''),
+    organiserName: z.string().max(120).optional().default(''),
+    additionalInstructions: z.string().max(600).optional().default(''),
+    audience: z.enum([
+      'New participants',
+      'Existing participants',
+      'Selected invitees',
+      'General student audience',
+    ]),
+    tone: z.enum(['Formal', 'Professional', 'Friendly', 'Inspirational', 'Exclusive', 'Short']),
+    platform: z.enum(['WhatsApp', 'Email', 'LinkedIn', 'Instagram', 'General']),
+    recipientLabel: z.string().max(120).optional().default(''),
+  });
+
+  async function isAuthorizedOrganizer(caller: VerifiedCaller, rawAuthHeader?: string): Promise<boolean> {
+    const allowlist = (
+      process.env.ORGANIZER_EMAILS ||
+      process.env.CA_SIGNER_EMAILS ||
+      'santa2d43@gmail.com'
+    )
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (allowlist.includes(caller.email.toLowerCase())) {
+      return true;
+    }
+    if (!firebaseProjectId || !rawAuthHeader) return false;
+    try {
+      const dbSeg = encodeURIComponent(firestoreDatabaseId);
+      const url = `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/${dbSeg}/documents/roles/${encodeURIComponent(caller.uid)}`;
+      const resp = await fetch(url, {
+        headers: { Authorization: rawAuthHeader, Accept: 'application/json' },
+      });
+      if (!resp.ok) return false;
+      const body = (await resp.json()) as {
+        fields?: { role?: { stringValue?: string } };
+      };
+      const assignedRole = body.fields?.role?.stringValue || '';
+      return assignedRole === 'organizer' || assignedRole === 'super_admin';
+    } catch {
+      return false;
+    }
+  }
+
+  app.get('/api/invitations/ai-status', requireAuth, async (req: AuthedRequest, res) => {
+    const allowed = await isAuthorizedOrganizer(req.caller!, req.headers.authorization);
+    if (!allowed) {
+      res.status(403).json({ error: 'Organizer role required.' });
+      return;
+    }
+    res.json({
+      configured: Boolean(aiClient),
+      model: 'gemini-helium',
+    });
+  });
+
+  app.post('/api/invitations/generate', requireAuth, async (req: AuthedRequest, res) => {
+    const allowed = await isAuthorizedOrganizer(req.caller!, req.headers.authorization);
+    if (!allowed) {
+      res.status(403).json({ error: 'Only authorized organizers can generate ceremony invitations.' });
+      return;
+    }
+
+    if (!aiClient) {
+      res.status(503).json({
+        code: 'AI_UNAVAILABLE',
+        error:
+          'AI generation key (GEMINI_API_KEY) is not configured on this server. Use the built-in Template Generator instead or configure GEMINI_API_KEY in server secrets.',
+      });
+      return;
+    }
+
+    const parsed = InvitationGenerateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid invitation generation parameters.' });
+      return;
+    }
+
+    const d = parsed.data;
+    const editionLabel = String(d.editionNumber).padStart(3, '0');
+    const safeFact = (val: string, placeholder: string) => (val.trim() ? val.trim() : placeholder);
+
+    const systemInstruction = [
+      'You are the communications writer for IDENTITY//ZERO, an independent student-led cryptographic identity ceremony and four-year educational programme spanning 16 quarterly editions.',
+      'Write clear, engaging, confident, and accurate invitation copy tailored to the requested audience, tone, and platform.',
+      'Follow this structure naturally: (1) Introduce IDENTITY//ZERO, (2) Explain the ceremony in understandable language, (3) Describe the purpose of participation, (4) Mention the current edition and programme year, (5) Explain why the recipient is being invited, (6) Include event date, time, venue, and deadline ONLY if supplied, (7) Include registration instructions, (8) End with a fitting call to action.',
+      'STRICT FACTUALITY RULES: NEVER invent dates, times, venues, registration deadlines, perks, certificates guarantees, endorsements, sponsors, or partnerships. IDENTITY//ZERO is independent and NOT affiliated with ICANN, IANA, or Verisign.',
+      'Whenever any event detail is missing, preserve the exact placeholder token provided in the prompt (e.g. [DATE TBD], [TIME TBD], [VENUE / LINK TBD], [DEADLINE TBD], [REGISTRATION LINK TBD], [ORGANISER NAME]).',
+      'Always address the recipient using the literal placeholder {recipient_name} so the organizer can personalize messages per invitee.',
+      'Return ONLY valid JSON matching the requested schema with "subject" (concise subject/headline) and "message" (ready-to-send body text using clean line breaks, no markdown code fences).',
+    ].join('\n');
+
+    const prompt = [
+      `Generate a ceremony invitation with these exact details:`,
+      `- Ceremony Name: ${d.ceremonyName}`,
+      `- Edition Number: Edition ${editionLabel}`,
+      `- Programme Year: Year ${d.programmeYear} (16 total editions across 4 years)`,
+      `- Audience: ${d.audience}`,
+      `- Tone / Style: ${d.tone}`,
+      `- Platform: ${d.platform}`,
+      `- Ceremony Date: ${safeFact(d.ceremonyDate, '[DATE TBD]')}`,
+      `- Ceremony Time: ${safeFact(d.ceremonyTime, '[TIME TBD]')}`,
+      `- Venue / Online Link: ${safeFact(d.venue, '[VENUE / LINK TBD]')}`,
+      `- Registration Deadline: ${safeFact(d.registrationDeadline, '[DEADLINE TBD]')}`,
+      `- Registration Link: ${safeFact(d.registrationLink, '[REGISTRATION LINK TBD]')}`,
+      `- Organiser Name: ${safeFact(d.organiserName, '[ORGANISER NAME]')}`,
+      d.additionalInstructions.trim()
+        ? `- Additional Instructions: ${d.additionalInstructions.trim()}`
+        : '- Additional Instructions: None provided',
+      d.platform === 'WhatsApp'
+        ? '- Length guidance: Keep concise (under 1000 chars), easy to scan and forward on WhatsApp.'
+        : d.platform === 'Instagram'
+        ? '- Length guidance: Engaging Instagram caption under 1200 chars with a few relevant hashtags.'
+        : d.platform === 'LinkedIn'
+        ? '- Length guidance: Professional public LinkedIn post under 1800 chars with restrained hashtags.'
+        : d.platform === 'Email'
+        ? '- Length guidance: Polished email body with greeting and sign-off.'
+        : '- Length guidance: Concise general text invitation under 900 chars.',
+    ].join('\n');
+
+    try {
+      const interaction = await aiClient.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction: systemInstruction,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              subject: { type: 'string', description: 'Concise email subject or headline.' },
+              message: { type: 'string', description: 'Complete invitation message body.' },
+            },
+            required: ['subject', 'message'],
+          },
+        },
+      });
+
+      const raw = interaction.output_text?.trim() || '';
+      if (!raw) {
+        res.status(502).json({ error: 'Model returned an empty response. Try again or use a built-in template.' });
+        return;
+      }
+      const parsedOut = JSON.parse(raw) as { subject?: string; message?: string };
+      if (!parsedOut.message || typeof parsedOut.message !== 'string') {
+        res.status(502).json({ error: 'Model response did not include an invitation message.' });
+        return;
+      }
+
+      res.json({
+        subject: typeof parsedOut.subject === 'string' ? parsedOut.subject.trim().slice(0, 160) : `${d.ceremonyName} — Edition ${editionLabel}`,
+        message: parsedOut.message.trim().slice(0, 6000),
+        model: 'gemini-helium',
+        sourceMode: 'ai',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Gemini invitation generation failed:', msg);
+      const status = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') ? 429 : 502;
+      res.status(status).json({
+        code: status === 429 ? 'QUOTA_EXCEEDED' : 'UPSTREAM_ERROR',
+        error:
+          status === 429
+            ? 'AI generation quota exceeded. Switch to the built-in Template Generator or try again shortly.'
+            : `AI generation error: ${msg.slice(0, 220)}`,
+      });
+    }
   });
 
   // ── Vite Dev Middleware / Production Static Assets ────────────────────────

@@ -10,8 +10,11 @@ async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+export async function apiGet<T>(path: string, requireAuth = false): Promise<T> {
+  const headers = requireAuth
+    ? { ...(await authHeaders()), Accept: 'application/json' }
+    : { Accept: 'application/json' };
+  const res = await fetch(path, { headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((body as { error?: string }).error || `Request failed (${res.status}).`);

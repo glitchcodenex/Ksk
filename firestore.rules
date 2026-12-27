@@ -908,5 +908,61 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // ─── ORGANISER//INVITE Studio Rules (Strict Organizer RBAC) ─────────────
+    function isValidInvitation(data, invitationId) {
+      return data.keys().hasAll([
+          'invitationId', 'title', 'ceremonyId', 'editionNumber', 'programmeYear',
+          'platform', 'audience', 'tone', 'message', 'status', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invitationId', 'title', 'ceremonyId', 'ceremonyName', 'editionNumber',
+          'programmeYear', 'ceremonyDate', 'ceremonyTime', 'venue',
+          'registrationDeadline', 'registrationLink', 'organiserName',
+          'additionalInstructions', 'platform', 'audience', 'tone', 'templateId',
+          'subject', 'message', 'sourceMode', 'recipientLabel', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.invitationId == invitationId
+        && isValidId(data.invitationId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.ceremonyId is string && data.ceremonyId.matches('^EDITION-(00[1-9]|01[0-6])$')
+        && isOptString(data, 'ceremonyName', 120)
+        && data.editionNumber is number && data.editionNumber >= 1 && data.editionNumber <= 16
+        && data.programmeYear is number && data.programmeYear >= 1 && data.programmeYear <= 4
+        && isOptString(data, 'ceremonyDate', 64)
+        && isOptString(data, 'ceremonyTime', 64)
+        && isOptString(data, 'venue', 240)
+        && isOptString(data, 'registrationDeadline', 64)
+        && isSafeUrlOpt(data, 'registrationLink', 300)
+        && isOptString(data, 'organiserName', 120)
+        && isOptString(data, 'additionalInstructions', 600)
+        && data.platform in ['WhatsApp', 'Email', 'LinkedIn', 'Instagram', 'General']
+        && data.audience in ['New participants', 'Existing participants', 'Selected invitees', 'General student audience']
+        && data.tone in ['Formal', 'Professional', 'Friendly', 'Inspirational', 'Exclusive', 'Short']
+        && isOptString(data, 'templateId', 64)
+        && isOptString(data, 'subject', 160)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 6000
+        && (!('sourceMode' in data) || data.sourceMode in ['ai', 'template', 'manual'])
+        && isOptString(data, 'recipientLabel', 120)
+        && data.status in ['DRAFT', 'READY', 'ARCHIVED']
+        && data.createdBy is string && data.createdBy.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    match /invitations/{invitationId} {
+      allow get: if isOrganizer() && isValidId(invitationId);
+      allow list: if isOrganizer();
+      allow create: if isOrganizer() && isValidId(invitationId)
+        && isValidInvitation(incoming(), invitationId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isOrganizer() && isValidId(invitationId)
+        && isValidInvitation(incoming(), invitationId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isOrganizer() && isValidId(invitationId);
+    }
   }
 }

@@ -197,6 +197,10 @@ const ADMIN_NAV = [
   { to: '/admin/roles', label: 'Roles' },
 ];
 
+const ADMIN_COMM_NAV = [
+  { to: '/admin/invite', label: 'ORGANISER//INVITE' },
+];
+
 export function WorkspaceLayout({
   section,
   title,
@@ -231,8 +235,32 @@ export function WorkspaceLayout({
         </div>
 
         <nav className="flex-1 overflow-y-auto py-5 px-3 space-y-1">
+          {section === 'portal' && (
+            <div className="space-y-1 pb-5 mb-5 border-b border-[#232730]">
+              <p className="px-3 pb-2 text-[11px] font-mono text-[#C6A259]">
+                SOCIAL//LINK
+              </p>
+              {SOCIAL_NAV.map((item) => {
+                const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={`block px-3 py-2 text-xs font-mono tracking-wide transition-colors whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#1B1E26] text-[#DFC07D] font-medium'
+                        : 'text-[#9CA3AF] hover:text-[#E6E6E9] hover:bg-[#16191F]'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+
           <p className="px-3 pb-2 text-[11px] font-mono text-[#6B7280]">
-            {section === 'admin' ? 'Organizer Console' : 'Participant Portal'}
+            {section === 'admin' ? 'Organizer Console' : 'Key Ceremony'}
           </p>
           {links.map((item) => {
             const active = item.to === '/admin'
@@ -253,13 +281,13 @@ export function WorkspaceLayout({
             );
           })}
 
-          {section === 'portal' && (
+          {section === 'admin' && (
             <div className="pt-5 mt-5 border-t border-[#232730] space-y-1">
               <p className="px-3 pb-2 text-[11px] font-mono text-[#C6A259]">
-                SOCIAL//LINK
+                Communications
               </p>
-              {SOCIAL_NAV.map((item) => {
-                const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+              {ADMIN_COMM_NAV.map((item) => {
+                const active = location.pathname === item.to;
                 return (
                   <Link
                     key={item.to}
@@ -343,6 +371,28 @@ export function WorkspaceLayout({
 
       {drawerOpen && (
         <div className="lg:hidden border-b border-[#232730] bg-[#111317] px-4 py-3 space-y-1">
+          {section === 'portal' && (
+            <div className="pb-2 mb-2 border-b border-[#232730] space-y-1">
+              <p className="px-3 py-1 text-[11px] font-mono text-[#C6A259]">SOCIAL//LINK</p>
+              {SOCIAL_NAV.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setDrawerOpen(false)}
+                  className={`block px-3 py-2 text-xs font-mono ${
+                    location.pathname === item.to
+                      ? 'bg-[#1B1E26] text-[#DFC07D] font-medium'
+                      : 'text-[#9CA3AF]'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          )}
+          <p className="px-3 py-1 text-[11px] font-mono text-[#6B7280]">
+            {section === 'admin' ? 'Organizer Console' : 'Key Ceremony'}
+          </p>
           {links.map((item) => (
             <Link
               key={item.to}
@@ -357,10 +407,10 @@ export function WorkspaceLayout({
               {item.label}
             </Link>
           ))}
-          {section === 'portal' && (
+          {section === 'admin' && (
             <div className="pt-2 mt-2 border-t border-[#232730] space-y-1">
-              <p className="px-3 py-1 text-[11px] font-mono text-[#C6A259]">SOCIAL//LINK</p>
-              {SOCIAL_NAV.map((item) => (
+              <p className="px-3 py-1 text-[11px] font-mono text-[#C6A259]">Communications</p>
+              {ADMIN_COMM_NAV.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
