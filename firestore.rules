@@ -1,0 +1,624 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Primitive Helpers ──────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'santa2d43@gmail.com';
+    }
+
+    function hasRole(allowed) {
+      return isVerified() && (
+        isBootstrapSuperAdmin() ||
+        (exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role in allowed)
+      );
+    }
+
+    function isSuperAdmin() {
+      return hasRole(['super_admin']);
+    }
+
+    function isOrganizer() {
+      return hasRole(['organizer', 'super_admin']);
+    }
+
+    function isCA() {
+      return hasRole(['ca', 'super_admin']);
+    }
+
+    function isStaff() {
+      return hasRole(['organizer', 'ca', 'super_admin']);
+    }
+
+    // ─── Validation Blueprints ──────────────────────────────────────────────
+    function isValidProgramme(data) {
+      return data.keys().hasAll(['programmeId', 'name', 'motto', 'tagline', 'activeEditionId', 'totalYears', 'editionsPerYear', 'updatedAt'])
+        && data.keys().hasOnly(['programmeId', 'name', 'motto', 'tagline', 'disclaimer', 'contactEmail', 'teamDescription', 'retentionPolicy', 'activeEditionId', 'totalYears', 'editionsPerYear', 'updatedAt'])
+        && isValidId(data.programmeId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.motto is string && data.motto.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 160
+        && isOptString(data, 'disclaimer', 600)
+        && isOptString(data, 'contactEmail', 160)
+        && isOptString(data, 'teamDescription', 500)
+        && isOptString(data, 'retentionPolicy', 600)
+        && data.activeEditionId is string && data.activeEditionId.size() <= 32
+        && data.totalYears is number && data.totalYears >= 1 && data.totalYears <= 10
+        && data.editionsPerYear is number && data.editionsPerYear >= 1 && data.editionsPerYear <= 12
+        && data.updatedAt == request.time;
+    }
+
+    function isValidEdition(data) {
+      return data.keys().hasAll(['editionId', 'programmeId', 'programmeYear', 'quarter', 'title', 'status', 'currentStage', 'targetParticipants', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['editionId', 'programmeId', 'programmeYear', 'quarter', 'title', 'summary', 'status', 'currentStage', 'targetParticipants', 'registrationOpensAt', 'registrationClosesAt', 'ceremonyDate', 'endDate', 'locationNote', 'isPublic', 'updatedAt'])
+        && data.editionId is string && data.editionId.matches('^EDITION-[0-9]{3}$')
+        && data.programmeId is string && data.programmeId.size() <= 64
+        && data.programmeYear is number && data.programmeYear >= 1 && data.programmeYear <= 4
+        && data.quarter is number && data.quarter >= 1 && data.quarter <= 4
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptString(data, 'summary', 800)
+        && data.status in ['planned', 'applications-open', 'registration-closed', 'in-progress', 'completed', 'archived', 'cancelled']
+        && data.currentStage is number && data.currentStage >= 1 && data.currentStage <= 8
+        && data.targetParticipants is number && data.targetParticipants >= 1 && data.targetParticipants <= 5000
+        && isOptString(data, 'registrationOpensAt', 40)
+        && isOptString(data, 'registrationClosesAt', 40)
+        && isOptString(data, 'ceremonyDate', 40)
+        && isOptString(data, 'endDate', 40)
+        && isOptString(data, 'locationNote', 160)
+        && data.isPublic is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRole(data, uid) {
+      return data.keys().hasAll(['uid', 'role', 'assignedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'label', 'assignedByUid', 'updatedAt'])
+        && data.uid == uid
+        && data.role in ['participant', 'organizer', 'ca', 'super_admin']
+        && isOptString(data, 'label', 120)
+        && data.assignedByUid == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'participantId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'participantId', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() <= 180
+        && data.displayName is string && data.displayName.size() <= 120
+        && isValidId(data.participantId)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidParticipant(data, participantId) {
+      return data.keys().hasAll(['participantId', 'ownerUid', 'displayName', 'publicVisible', 'allowConnections', 'eligibilityStatus', 'firstEditionId', 'editionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['participantId', 'ownerUid', 'displayName', 'department', 'institution', 'bio', 'learningAreas', 'publicVisible', 'allowConnections', 'eligibilityStatus', 'firstEditionId', 'editionIds', 'activeKeyId', 'activeFingerprint', 'createdAt', 'updatedAt'])
+        && data.participantId == participantId
+        && isValidId(data.participantId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isOptString(data, 'department', 100)
+        && isOptString(data, 'institution', 120)
+        && isOptString(data, 'bio', 400)
+        && isOptString(data, 'learningAreas', 240)
+        && data.publicVisible is bool
+        && data.allowConnections is bool
+        && data.eligibilityStatus in ['unreviewed', 'eligible', 'restricted']
+        && data.firstEditionId is string && data.firstEditionId.size() <= 32
+        && data.editionIds is list && data.editionIds.size() <= 16
+        && isOptString(data, 'activeKeyId', 80)
+        && isOptString(data, 'activeFingerprint', 128)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidApplication(data, applicationId) {
+      return data.keys().hasAll(['applicationId', 'applicantUid', 'participantId', 'editionId', 'displayName', 'motivation', 'consentAcknowledged', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['applicationId', 'applicantUid', 'participantId', 'editionId', 'displayName', 'department', 'institution', 'motivation', 'learningAreas', 'consentAcknowledged', 'isReturning', 'status', 'reviewerNotes', 'reviewedByUid', 'createdAt', 'updatedAt'])
+        && data.applicationId == applicationId
+        && isValidId(data.applicationId)
+        && data.applicantUid is string && data.applicantUid.size() <= 128
+        && isValidId(data.participantId)
+        && data.editionId is string && data.editionId.matches('^EDITION-[0-9]{3}$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isOptString(data, 'department', 100)
+        && isOptString(data, 'institution', 120)
+        && data.motivation is string && data.motivation.size() >= 1 && data.motivation.size() <= 800
+        && isOptString(data, 'learningAreas', 240)
+        && data.consentAcknowledged is bool
+        && (!('isReturning' in data) || data.isReturning is bool)
+        && data.status in ['pending', 'approved', 'invited', 'waitlisted', 'declined']
+        && isOptString(data, 'reviewerNotes', 400)
+        && isOptString(data, 'reviewedByUid', 128)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicJwk(jwk) {
+      return jwk is map
+        && jwk.keys().hasOnly(['kty', 'crv', 'x', 'y', 'use', 'ext', 'key_ops', 'alg'])
+        && jwk.kty == 'EC'
+        && jwk.crv == 'P-256'
+        && jwk.x is string && jwk.x.size() >= 32 && jwk.x.size() <= 80
+        && jwk.y is string && jwk.y.size() >= 32 && jwk.y.size() <= 80;
+    }
+
+    function isValidKeyRecord(data, keyId) {
+      return data.keys().hasAll(['keyId', 'participantId', 'ownerUid', 'editionId', 'algorithm', 'curve', 'hash', 'publicJwk', 'fingerprint', 'status', 'popStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['keyId', 'participantId', 'ownerUid', 'editionId', 'algorithm', 'curve', 'hash', 'publicJwk', 'fingerprint', 'status', 'popStatus', 'popVerifiedAt', 'popReceiptId', 'revocationReason', 'createdAt', 'updatedAt'])
+        && data.keyId == keyId
+        && isValidId(data.keyId)
+        && isValidId(data.participantId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.editionId is string && data.editionId.matches('^EDITION-[0-9]{3}$')
+        && data.algorithm == 'ECDSA'
+        && data.curve == 'P-256'
+        && data.hash == 'SHA-256'
+        && isValidPublicJwk(data.publicJwk)
+        && data.fingerprint is string && data.fingerprint.size() >= 16 && data.fingerprint.size() <= 128
+        && data.status in ['active', 'rotated', 'revoked']
+        && data.popStatus in ['unverified', 'verified']
+        && isOptString(data, 'popVerifiedAt', 64)
+        && isOptString(data, 'popReceiptId', 128)
+        && isOptString(data, 'revocationReason', 240)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidChallenge(data, challengeId) {
+      return data.keys().hasAll(['challengeId', 'participantId', 'ownerUid', 'keyId', 'editionId', 'purpose', 'nonce', 'payloadHash', 'expiresAt', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['challengeId', 'participantId', 'ownerUid', 'keyId', 'editionId', 'purpose', 'nonce', 'payloadHash', 'serverToken', 'expiresAt', 'status', 'receiptId', 'verifierMode', 'createdAt', 'updatedAt'])
+        && data.challengeId == challengeId
+        && isValidId(data.challengeId)
+        && isValidId(data.participantId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidId(data.keyId)
+        && data.editionId is string && data.editionId.size() <= 32
+        && data.purpose is string && data.purpose.size() <= 80
+        && data.nonce is string && data.nonce.size() >= 32 && data.nonce.size() <= 128
+        && data.payloadHash is string && data.payloadHash.size() <= 128
+        && isOptString(data, 'serverToken', 2048)
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && data.status in ['issued', 'consumed', 'expired', 'failed']
+        && isOptString(data, 'receiptId', 128)
+        && isOptString(data, 'verifierMode', 64)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidIssuerKey(data, keyId) {
+      return data.keys().hasAll(['keyId', 'label', 'algorithm', 'curve', 'hash', 'publicJwk', 'fingerprint', 'mode', 'status', 'publishedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['keyId', 'label', 'algorithm', 'curve', 'hash', 'publicJwk', 'fingerprint', 'mode', 'status', 'publishedByUid', 'createdAt', 'updatedAt'])
+        && data.keyId == keyId
+        && isValidId(data.keyId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.algorithm == 'ECDSA'
+        && data.curve == 'P-256'
+        && data.hash == 'SHA-256'
+        && isValidPublicJwk(data.publicJwk)
+        && data.fingerprint is string && data.fingerprint.size() <= 128
+        && data.mode in ['server', 'offline']
+        && data.status in ['active', 'retired', 'revoked']
+        && data.publishedByUid is string && data.publishedByUid.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCertificate(data, certificateId) {
+      return data.keys().hasAll(['certificateId', 'programmeId', 'editionId', 'participantId', 'ownerUid', 'recipientDisplayName', 'keyId', 'participantFingerprint', 'certificateType', 'claims', 'canonicalPayload', 'issuerKeyId', 'issuerSignature', 'issuanceMode', 'status', 'disclaimer', 'issuedAt', 'issuedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['certificateId', 'programmeId', 'editionId', 'participantId', 'ownerUid', 'recipientDisplayName', 'keyId', 'participantFingerprint', 'certificateType', 'claims', 'canonicalPayload', 'issuerKeyId', 'issuerSignature', 'issuanceMode', 'status', 'replacesCertificateId', 'revocationRef', 'disclaimer', 'issuedAt', 'issuedByUid', 'createdAt', 'updatedAt'])
+        && data.certificateId == certificateId
+        && isValidId(data.certificateId)
+        && data.programmeId is string && data.programmeId.size() <= 64
+        && data.editionId is string && data.editionId.matches('^EDITION-[0-9]{3}$')
+        && isValidId(data.participantId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.recipientDisplayName is string && data.recipientDisplayName.size() <= 80
+        && isValidId(data.keyId)
+        && data.participantFingerprint is string && data.participantFingerprint.size() <= 128
+        && data.certificateType is string && data.certificateType.size() <= 80
+        && data.claims is list && data.claims.size() >= 1 && data.claims.size() <= 10 && data.claims[0] is string
+        && data.canonicalPayload is string && data.canonicalPayload.size() <= 4096
+        && isValidId(data.issuerKeyId)
+        && data.issuerSignature is string && data.issuerSignature.size() >= 20 && data.issuerSignature.size() <= 512
+        && data.issuanceMode in ['server', 'offline']
+        && data.status in ['valid', 'revoked', 'superseded']
+        && isOptString(data, 'replacesCertificateId', 64)
+        && isOptString(data, 'revocationRef', 80)
+        && data.disclaimer is string && data.disclaimer.size() <= 400
+        && data.issuedAt is string && data.issuedAt.size() <= 64
+        && data.issuedByUid is string && data.issuedByUid.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidConnection(data, connectionId) {
+      return data.keys().hasAll(['connectionId', 'editionId', 'participantAId', 'participantAUid', 'participantADisplayName', 'participantAKeyId', 'participantAFingerprint', 'participantBId', 'participantBUid', 'participantBDisplayName', 'purpose', 'consentStatement', 'canonicalPayload', 'signatureA', 'status', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['connectionId', 'editionId', 'participantAId', 'participantAUid', 'participantADisplayName', 'participantAKeyId', 'participantAFingerprint', 'participantBId', 'participantBUid', 'participantBDisplayName', 'participantBKeyId', 'participantBFingerprint', 'purpose', 'consentStatement', 'canonicalPayload', 'signatureA', 'signatureB', 'status', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.connectionId == connectionId
+        && isValidId(data.connectionId)
+        && data.editionId is string && data.editionId.size() <= 32
+        && isValidId(data.participantAId)
+        && data.participantAUid is string && data.participantAUid.size() <= 128
+        && data.participantADisplayName is string && data.participantADisplayName.size() <= 80
+        && isValidId(data.participantAKeyId)
+        && data.participantAFingerprint is string && data.participantAFingerprint.size() <= 128
+        && isValidId(data.participantBId)
+        && data.participantBUid is string && data.participantBUid.size() <= 128
+        && data.participantBDisplayName is string && data.participantBDisplayName.size() <= 80
+        && isOptString(data, 'participantBKeyId', 80)
+        && isOptString(data, 'participantBFingerprint', 128)
+        && data.purpose is string && data.purpose.size() <= 160
+        && data.consentStatement is string && data.consentStatement.size() <= 320
+        && data.canonicalPayload is string && data.canonicalPayload.size() <= 4096
+        && data.signatureA is string && data.signatureA.size() >= 20 && data.signatureA.size() <= 512
+        && isOptString(data, 'signatureB', 512)
+        && data.status in ['pending_b', 'mutual', 'declined', 'blocked', 'removed']
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRevocation(data, revocationId) {
+      return data.keys().hasAll(['revocationId', 'targetType', 'targetId', 'reason', 'revokedByUid', 'effectiveAt', 'createdAt'])
+        && data.keys().hasOnly(['revocationId', 'targetType', 'targetId', 'editionId', 'reason', 'revokedByUid', 'effectiveAt', 'createdAt'])
+        && data.revocationId == revocationId
+        && isValidId(data.revocationId)
+        && data.targetType in ['key', 'certificate', 'issuerKey']
+        && isValidId(data.targetId)
+        && isOptString(data, 'editionId', 32)
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300
+        && data.revokedByUid == request.auth.uid
+        && data.effectiveAt is string && data.effectiveAt.size() <= 64
+        && data.createdAt == request.time;
+    }
+
+    function isValidAuditEvent(data, eventId) {
+      return data.keys().hasAll(['eventId', 'programmeId', 'actorUid', 'actorLabel', 'actionType', 'objectType', 'objectId', 'result', 'summary', 'prevHash', 'eventHash', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'programmeId', 'editionId', 'actorUid', 'actorLabel', 'actionType', 'objectType', 'objectId', 'result', 'summary', 'prevHash', 'eventHash', 'isPublic', 'createdAt'])
+        && data.eventId == eventId
+        && isValidId(data.eventId)
+        && data.programmeId is string && data.programmeId.size() <= 64
+        && isOptString(data, 'editionId', 32)
+        && data.actorUid == request.auth.uid
+        && data.actorLabel is string && data.actorLabel.size() <= 120
+        && data.actionType is string && data.actionType.size() <= 80
+        && data.objectType is string && data.objectType.size() <= 64
+        && data.objectId is string && data.objectId.size() <= 120
+        && data.result in ['success', 'denied', 'failed']
+        && data.summary is string && data.summary.size() <= 320
+        && data.prevHash is string && data.prevHash.size() <= 128
+        && data.eventHash is string && data.eventHash.size() <= 128
+        && data.isPublic is bool
+        && data.createdAt == request.time;
+    }
+
+    function isValidExchangeCode(data, codeId) {
+      return data.keys().hasAll(['codeId', 'participantId', 'ownerUid', 'displayName', 'editionId', 'keyId', 'fingerprint', 'expiresAt', 'createdAt'])
+        && data.keys().hasOnly(['codeId', 'participantId', 'ownerUid', 'displayName', 'editionId', 'keyId', 'fingerprint', 'expiresAt', 'createdAt'])
+        && data.codeId == codeId
+        && isValidId(data.codeId)
+        && isValidId(data.participantId)
+        && data.ownerUid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 80
+        && data.editionId is string && data.editionId.size() <= 32
+        && isValidId(data.keyId)
+        && data.fingerprint is string && data.fingerprint.size() <= 128
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && data.createdAt == request.time;
+    }
+
+    function isValidDeletionRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'requesterUid', 'participantId', 'scope', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'requesterUid', 'participantId', 'scope', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.requestId == requestId
+        && isValidId(data.requestId)
+        && data.requesterUid is string && data.requesterUid.size() <= 128
+        && isValidId(data.participantId)
+        && data.scope in ['profile', 'applications', 'full_account']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400
+        && data.status in ['open', 'in_review', 'completed', 'declined']
+        && data.updatedAt == request.time;
+    }
+
+    // ─── Collections ────────────────────────────────────────────────────────
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /programmes/{programmeId} {
+      allow get: if isValidId(programmeId);
+      allow list: if true;
+      allow create, update: if isOrganizer() && isValidId(programmeId) && isValidProgramme(incoming());
+      allow delete: if false;
+    }
+
+    match /editions/{editionId} {
+      allow get: if isValidId(editionId) && (existing().isPublic == true || isStaff());
+      allow list: if existing().isPublic == true || isStaff();
+      allow create, update: if isOrganizer() && isValidId(editionId) && isValidEdition(incoming());
+      allow delete: if false;
+    }
+
+    match /roles/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isSuperAdmin() || isOrganizer());
+      allow list: if isSuperAdmin() || isOrganizer();
+      allow create, update: if isSuperAdmin() && isValidId(uid) && isValidRole(incoming(), uid);
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isStaff());
+      allow list: if isStaff();
+      allow create: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidUser(incoming(), uid) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().participantId == existing().participantId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    match /participants/{participantId} {
+      allow get: if isValidId(participantId) && (
+        existing().publicVisible == true ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isStaff()
+      );
+      allow list: if existing().publicVisible == true ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isStaff();
+      allow create: if isVerified() && isValidId(participantId)
+        && isValidParticipant(incoming(), participantId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().eligibilityStatus == 'unreviewed'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(participantId)
+        && isValidParticipant(incoming(), participantId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().participantId == existing().participantId
+        && (
+          isOrganizer() ||
+          (existing().ownerUid == request.auth.uid
+            && incoming().eligibilityStatus == existing().eligibilityStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'department', 'institution', 'bio', 'learningAreas',
+              'publicVisible', 'allowConnections', 'activeKeyId', 'activeFingerprint',
+              'editionIds', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (existing().applicantUid == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().applicantUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(applicationId)
+        && isValidApplication(incoming(), applicationId)
+        && incoming().applicantUid == request.auth.uid
+        && incoming().consentAcknowledged == true
+        && incoming().status == 'pending'
+        && !('reviewerNotes' in incoming())
+        && !('reviewedByUid' in incoming())
+        && incoming().createdAt == request.time
+        && (incoming().editionId.matches('^EDITION-(00[1-9]|01[0-6])$')
+          || exists(/databases/$(database)/documents/editions/$(incoming().editionId)));
+      allow update: if isOrganizer() && isValidId(applicationId)
+        && isValidApplication(incoming(), applicationId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().editionId == existing().editionId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNotes', 'reviewedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /keys/{keyId} {
+      allow get: if isValidId(keyId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(keyId)
+        && isValidKeyRecord(incoming(), keyId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().popStatus == 'unverified'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(keyId)
+        && isValidKeyRecord(incoming(), keyId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().publicJwk == existing().publicJwk
+        && incoming().fingerprint == existing().fingerprint
+        && (
+          isStaff() ||
+          (existing().ownerUid == request.auth.uid && (
+            // Rotate or revoke own key
+            (existing().status == 'active'
+              && incoming().status in ['rotated', 'revoked']
+              && incoming().popStatus == existing().popStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revocationReason', 'updatedAt'])) ||
+            // Attach server-verified PoP receipt (requires receiptId issued by verifier API)
+            (existing().popStatus == 'unverified'
+              && incoming().popStatus == 'verified'
+              && ('popReceiptId' in incoming())
+              && incoming().popReceiptId is string && incoming().popReceiptId.size() >= 16
+              && incoming().status == existing().status
+              && incoming().diff(existing()).affectedKeys().hasOnly(['popStatus', 'popVerifiedAt', 'popReceiptId', 'updatedAt']))
+          ))
+        );
+      allow delete: if false;
+    }
+
+    match /challenges/{challengeId} {
+      allow get: if isValidId(challengeId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(challengeId)
+        && isValidChallenge(incoming(), challengeId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'issued'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(challengeId)
+        && isValidChallenge(incoming(), challengeId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().nonce == existing().nonce
+        && incoming().payloadHash == existing().payloadHash
+        && existing().status == 'issued'
+        && incoming().status in ['consumed', 'expired', 'failed']
+        && (existing().ownerUid == request.auth.uid || isStaff())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiptId', 'verifierMode', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /issuerKeys/{keyId} {
+      allow get: if isValidId(keyId);
+      allow list: if true;
+      allow create: if isCA() && isValidId(keyId)
+        && isValidIssuerKey(incoming(), keyId)
+        && incoming().publishedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isCA() && isValidId(keyId)
+        && isValidIssuerKey(incoming(), keyId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().publicJwk == existing().publicJwk
+        && incoming().fingerprint == existing().fingerprint
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'label', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /certificates/{certificateId} {
+      allow get: if isValidId(certificateId);
+      allow list: if existing().status in ['valid', 'revoked', 'superseded'];
+      allow create: if isCA() && isValidId(certificateId)
+        && isValidCertificate(incoming(), certificateId)
+        && incoming().issuedByUid == request.auth.uid
+        && incoming().status == 'valid'
+        && incoming().createdAt == request.time;
+      allow update: if isCA() && isValidId(certificateId)
+        && isValidCertificate(incoming(), certificateId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().canonicalPayload == existing().canonicalPayload
+        && incoming().issuerSignature == existing().issuerSignature
+        && incoming().issuerKeyId == existing().issuerKeyId
+        && incoming().participantId == existing().participantId
+        && incoming().status in ['revoked', 'superseded']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revocationRef', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /connections/{connectionId} {
+      allow get: if isValidId(connectionId) && isSignedIn() && (
+        existing().participantAUid == request.auth.uid ||
+        existing().participantBUid == request.auth.uid ||
+        isStaff()
+      );
+      allow list: if isSignedIn() && (
+        existing().participantAUid == request.auth.uid ||
+        existing().participantBUid == request.auth.uid ||
+        isStaff()
+      );
+      allow create: if isVerified() && isValidId(connectionId)
+        && isValidConnection(incoming(), connectionId)
+        && incoming().participantAUid == request.auth.uid
+        && incoming().participantAUid != incoming().participantBUid
+        && incoming().status == 'pending_b'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(connectionId)
+        && isValidConnection(incoming(), connectionId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().canonicalPayload == existing().canonicalPayload
+        && incoming().signatureA == existing().signatureA
+        && incoming().participantAUid == existing().participantAUid
+        && incoming().participantBUid == existing().participantBUid
+        && (
+          // Participant B signs and approves
+          (existing().status == 'pending_b'
+            && existing().participantBUid == request.auth.uid
+            && incoming().status == 'mutual'
+            && ('signatureB' in incoming())
+            && incoming().signatureB is string && incoming().signatureB.size() >= 20
+            && ('participantBKeyId' in incoming())
+            && ('participantBFingerprint' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signatureB', 'participantBKeyId', 'participantBFingerprint', 'updatedAt'])) ||
+          // Participant B declines
+          (existing().status == 'pending_b'
+            && existing().participantBUid == request.auth.uid
+            && incoming().status == 'declined'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Either party or organizer removes/blocks connection
+          ((existing().participantAUid == request.auth.uid || existing().participantBUid == request.auth.uid || isOrganizer())
+            && incoming().status in ['removed', 'blocked']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /revocations/{revocationId} {
+      allow get: if isValidId(revocationId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(revocationId)
+        && isValidRevocation(incoming(), revocationId)
+        && (
+          isStaff() ||
+          (incoming().targetType == 'key'
+            && exists(/databases/$(database)/documents/keys/$(incoming().targetId))
+            && get(/databases/$(database)/documents/keys/$(incoming().targetId)).data.ownerUid == request.auth.uid)
+        );
+      allow update, delete: if false;
+    }
+
+    match /auditEvents/{eventId} {
+      allow get: if isValidId(eventId) && (existing().isPublic == true || isStaff());
+      allow list: if existing().isPublic == true || isStaff();
+      allow create: if isVerified() && isValidId(eventId) && isValidAuditEvent(incoming(), eventId);
+      allow update, delete: if false;
+    }
+
+    match /exchangeCodes/{codeId} {
+      allow get: if isValidId(codeId);
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(codeId) && isValidExchangeCode(incoming(), codeId);
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(codeId) && (existing().ownerUid == request.auth.uid || isOrganizer());
+    }
+
+    match /deletionRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().requesterUid == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().requesterUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(requestId)
+        && isValidDeletionRequest(incoming(), requestId)
+        && incoming().requesterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+      allow update: if isOrganizer() && isValidId(requestId)
+        && isValidDeletionRequest(incoming(), requestId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

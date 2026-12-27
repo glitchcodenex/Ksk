@@ -1,0 +1,385 @@
+{
+  "entities": {
+    "Programme": {
+      "title": "Programme",
+      "description": "Root IDENTITY//ZERO programme configuration and public metadata.",
+      "type": "object",
+      "properties": {
+        "programmeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "motto": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "disclaimer": { "type": "string", "maxLength": 600 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "teamDescription": { "type": "string", "maxLength": 500 },
+        "retentionPolicy": { "type": "string", "maxLength": 600 },
+        "activeEditionId": { "type": "string", "maxLength": 32 },
+        "totalYears": { "type": "number" },
+        "editionsPerYear": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["programmeId", "name", "motto", "tagline", "activeEditionId", "totalYears", "editionsPerYear", "updatedAt"]
+    },
+    "Edition": {
+      "title": "Edition",
+      "description": "One of the 16 programme-relative ceremonies (EDITION-001 to EDITION-016).",
+      "type": "object",
+      "properties": {
+        "editionId": { "type": "string", "maxLength": 32, "pattern": "^EDITION-[0-9]{3}$" },
+        "programmeId": { "type": "string", "maxLength": 64 },
+        "programmeYear": { "type": "number" },
+        "quarter": { "type": "number" },
+        "title": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 800 },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "applications-open", "registration-closed", "in-progress", "completed", "archived", "cancelled"]
+        },
+        "currentStage": { "type": "number" },
+        "targetParticipants": { "type": "number" },
+        "registrationOpensAt": { "type": "string", "maxLength": 40 },
+        "registrationClosesAt": { "type": "string", "maxLength": 40 },
+        "ceremonyDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "locationNote": { "type": "string", "maxLength": 160 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["editionId", "programmeId", "programmeYear", "quarter", "title", "status", "currentStage", "targetParticipants", "isPublic", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Authoritative server-checked RBAC assignment. Cannot be modified by non-super-admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["participant", "organizer", "ca", "super_admin"] },
+        "label": { "type": "string", "maxLength": 120 },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedByUid", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private account record strictly isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "participantId", "createdAt", "updatedAt"]
+    },
+    "Participant": {
+      "title": "Participant",
+      "description": "Minimal programme identity record without private PII (no email, phone, address, or government ID).",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 100 },
+        "institution": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "learningAreas": { "type": "string", "maxLength": 240 },
+        "publicVisible": { "type": "boolean" },
+        "allowConnections": { "type": "boolean" },
+        "eligibilityStatus": { "type": "string", "enum": ["unreviewed", "eligible", "restricted"] },
+        "firstEditionId": { "type": "string", "maxLength": 32 },
+        "editionIds": { "type": "array" },
+        "activeKeyId": { "type": "string", "maxLength": 80 },
+        "activeFingerprint": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "ownerUid", "displayName", "publicVisible", "allowConnections", "eligibilityStatus", "firstEditionId", "editionIds", "createdAt", "updatedAt"]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Edition application submitted by an authenticated student.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "maxLength": 64 },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 100 },
+        "institution": { "type": "string", "maxLength": 120 },
+        "motivation": { "type": "string", "maxLength": 800 },
+        "learningAreas": { "type": "string", "maxLength": 240 },
+        "consentAcknowledged": { "type": "boolean" },
+        "isReturning": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "invited", "waitlisted", "declined"] },
+        "reviewerNotes": { "type": "string", "maxLength": 400 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "applicantUid", "participantId", "editionId", "displayName", "motivation", "consentAcknowledged", "status", "createdAt", "updatedAt"]
+    },
+    "PublicKeyRecord": {
+      "title": "PublicKeyRecord",
+      "description": "Public ECDSA P-256 key metadata only. Private keys are never stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 80 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "algorithm": { "type": "string", "enum": ["ECDSA"] },
+        "curve": { "type": "string", "enum": ["P-256"] },
+        "hash": { "type": "string", "enum": ["SHA-256"] },
+        "publicJwk": { "type": "object" },
+        "fingerprint": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "rotated", "revoked"] },
+        "popStatus": { "type": "string", "enum": ["unverified", "verified"] },
+        "popVerifiedAt": { "type": "string", "maxLength": 64 },
+        "popReceiptId": { "type": "string", "maxLength": 128 },
+        "revocationReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyId", "participantId", "ownerUid", "editionId", "algorithm", "curve", "hash", "publicJwk", "fingerprint", "status", "popStatus", "createdAt", "updatedAt"]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Single-use proof-of-possession challenge bound to participant, key, edition, and expiry.",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "maxLength": 80 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "keyId": { "type": "string", "maxLength": 80 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "purpose": { "type": "string", "maxLength": 80 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "payloadHash": { "type": "string", "maxLength": 128 },
+        "serverToken": { "type": "string", "maxLength": 2048 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["issued", "consumed", "expired", "failed"] },
+        "receiptId": { "type": "string", "maxLength": 128 },
+        "verifierMode": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "participantId", "ownerUid", "keyId", "editionId", "purpose", "nonce", "payloadHash", "expiresAt", "status", "createdAt", "updatedAt"]
+    },
+    "IssuerKey": {
+      "title": "IssuerKey",
+      "description": "Published Certificate Authority public verification key. Private signing key never stored here.",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 80 },
+        "label": { "type": "string", "maxLength": 120 },
+        "algorithm": { "type": "string", "enum": ["ECDSA"] },
+        "curve": { "type": "string", "enum": ["P-256"] },
+        "hash": { "type": "string", "enum": ["SHA-256"] },
+        "publicJwk": { "type": "object" },
+        "fingerprint": { "type": "string", "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["server", "offline"] },
+        "status": { "type": "string", "enum": ["active", "retired", "revoked"] },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyId", "label", "algorithm", "curve", "hash", "publicJwk", "fingerprint", "mode", "status", "publishedByUid", "createdAt", "updatedAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Publicly verifiable issued certificate signed by an authorized issuer key.",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string", "maxLength": 64 },
+        "programmeId": { "type": "string", "maxLength": 64 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "recipientDisplayName": { "type": "string", "maxLength": 80 },
+        "keyId": { "type": "string", "maxLength": 80 },
+        "participantFingerprint": { "type": "string", "maxLength": 128 },
+        "certificateType": { "type": "string", "maxLength": 80 },
+        "claims": { "type": "array" },
+        "canonicalPayload": { "type": "string", "maxLength": 4096 },
+        "issuerKeyId": { "type": "string", "maxLength": 80 },
+        "issuerSignature": { "type": "string", "maxLength": 512 },
+        "issuanceMode": { "type": "string", "enum": ["server", "offline"] },
+        "status": { "type": "string", "enum": ["valid", "revoked", "superseded"] },
+        "replacesCertificateId": { "type": "string", "maxLength": 64 },
+        "revocationRef": { "type": "string", "maxLength": 80 },
+        "disclaimer": { "type": "string", "maxLength": 400 },
+        "issuedAt": { "type": "string", "maxLength": 64 },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["certificateId", "programmeId", "editionId", "participantId", "ownerUid", "recipientDisplayName", "keyId", "participantFingerprint", "certificateType", "claims", "canonicalPayload", "issuerKeyId", "issuerSignature", "issuanceMode", "status", "disclaimer", "issuedAt", "issuedByUid", "createdAt", "updatedAt"]
+    },
+    "Connection": {
+      "title": "Connection",
+      "description": "Mutually approved, dual-signed cryptographic identity connection.",
+      "type": "object",
+      "properties": {
+        "connectionId": { "type": "string", "maxLength": 80 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "participantAId": { "type": "string", "maxLength": 64 },
+        "participantAUid": { "type": "string", "maxLength": 128 },
+        "participantADisplayName": { "type": "string", "maxLength": 80 },
+        "participantAKeyId": { "type": "string", "maxLength": 80 },
+        "participantAFingerprint": { "type": "string", "maxLength": 128 },
+        "participantBId": { "type": "string", "maxLength": 64 },
+        "participantBUid": { "type": "string", "maxLength": 128 },
+        "participantBDisplayName": { "type": "string", "maxLength": 80 },
+        "participantBKeyId": { "type": "string", "maxLength": 80 },
+        "participantBFingerprint": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "maxLength": 160 },
+        "consentStatement": { "type": "string", "maxLength": 320 },
+        "canonicalPayload": { "type": "string", "maxLength": 4096 },
+        "signatureA": { "type": "string", "maxLength": 512 },
+        "signatureB": { "type": "string", "maxLength": 512 },
+        "status": { "type": "string", "enum": ["pending_b", "mutual", "declined", "blocked", "removed"] },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["connectionId", "editionId", "participantAId", "participantAUid", "participantADisplayName", "participantAKeyId", "participantAFingerprint", "participantBId", "participantBUid", "participantBDisplayName", "purpose", "consentStatement", "canonicalPayload", "signatureA", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "Revocation": {
+      "title": "Revocation",
+      "description": "Public revocation registry record for keys, certificates, or issuer keys.",
+      "type": "object",
+      "properties": {
+        "revocationId": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["key", "certificate", "issuerKey"] },
+        "targetId": { "type": "string", "maxLength": 80 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "revokedByUid": { "type": "string", "maxLength": 128 },
+        "effectiveAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["revocationId", "targetType", "targetId", "reason", "revokedByUid", "effectiveAt", "createdAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Append-only tamper-evident SHA-256 hash-chained audit ledger entry.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 80 },
+        "programmeId": { "type": "string", "maxLength": 64 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 120 },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "objectType": { "type": "string", "maxLength": 64 },
+        "objectId": { "type": "string", "maxLength": 120 },
+        "result": { "type": "string", "enum": ["success", "denied", "failed"] },
+        "summary": { "type": "string", "maxLength": 320 },
+        "prevHash": { "type": "string", "maxLength": 128 },
+        "eventHash": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "programmeId", "actorUid", "actorLabel", "actionType", "objectType", "objectId", "result", "summary", "prevHash", "eventHash", "isPublic", "createdAt"]
+    },
+    "ExchangeCode": {
+      "title": "ExchangeCode",
+      "description": "Short-lived opaque QR identity reference containing public identity only.",
+      "type": "object",
+      "properties": {
+        "codeId": { "type": "string", "maxLength": 64 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "editionId": { "type": "string", "maxLength": 32 },
+        "keyId": { "type": "string", "maxLength": 80 },
+        "fingerprint": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeId", "participantId", "ownerUid", "displayName", "editionId", "keyId", "fingerprint", "expiresAt", "createdAt"]
+    },
+    "DeletionRequest": {
+      "title": "DeletionRequest",
+      "description": "Participant privacy and data deletion request record.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 80 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "participantId": { "type": "string", "maxLength": 64 },
+        "scope": { "type": "string", "enum": ["profile", "applications", "full_account"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "in_review", "completed", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "requesterUid", "participantId", "scope", "reason", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/programmes/{programmeId}": {
+      "schema": { "$ref": "#/entities/Programme" },
+      "description": "Public programme configuration and governance metadata."
+    },
+    "/editions/{editionId}": {
+      "schema": { "$ref": "#/entities/Edition" },
+      "description": "Sixteen edition records (EDITION-001 through EDITION-016)."
+    },
+    "/roles/{uid}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Authoritative RBAC role assignments."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account records isolated to owner and admins."
+    },
+    "/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/Participant" },
+      "description": "Minimal programme identity profiles without private PII."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "Edition participation applications restricted to applicant and organizers."
+    },
+    "/keys/{keyId}": {
+      "schema": { "$ref": "#/entities/PublicKeyRecord" },
+      "description": "Registered ECDSA P-256 public keys and fingerprints."
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "Single-use PoP challenge metadata."
+    },
+    "/issuerKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/IssuerKey" },
+      "description": "Published Certificate Authority public verification keys."
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Publicly verifiable issued certificates."
+    },
+    "/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/Connection" },
+      "description": "Mutually approved, dual-signed identity exchange records."
+    },
+    "/revocations/{revocationId}": {
+      "schema": { "$ref": "#/entities/Revocation" },
+      "description": "Public revocation registry entries."
+    },
+    "/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Append-only hash-chained tamper-evident audit log."
+    },
+    "/exchangeCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/ExchangeCode" },
+      "description": "Short-lived opaque QR identity references."
+    },
+    "/deletionRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DeletionRequest" },
+      "description": "Participant privacy and data deletion requests."
+    }
+  }
+}

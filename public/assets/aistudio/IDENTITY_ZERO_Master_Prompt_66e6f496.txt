@@ -1,0 +1,436 @@
+IDENTITY//ZERO — MASTER BUILD PROMPT Edition 001 | Four-Year Programme |
+Single End-to-End Website
+
+ROLE You are a senior full-stack engineer, application-security
+architect, UX designer, and Firebase specialist. Build a complete,
+working, production-oriented web application named IDENTITY//ZERO. Do
+not create only a mockup, landing page, prototype screens, or static
+demonstration. Implement the complete end-to-end application, explain
+any required external configuration, and provide deployment
+instructions.
+
+PROJECT PURPOSE AND ORIGIN IDENTITY//ZERO is an independent student-led
+cryptographic identity ceremony and educational programme. It is
+inspired by the seven trusted key holders associated with the Internet’s
+DNS root-zone Key Signing Ceremony and the broader principles of key
+custody, cryptographic trust, verification, operational security, and
+distributed responsibility.
+
+Clearly state throughout appropriate project documentation that this is
+an independent educational initiative. It is NOT operated, endorsed, or
+affiliated with ICANN, IANA, Verisign, or the DNS root-zone key-signing
+process. Do not imply that the student ceremony reproduces or has
+authority comparable to the actual root-zone ceremony.
+
+Core motto: ESTABLISH · VERIFY · ATTEST · CONNECT
+
+Suggested tagline: “Your identity. Your keys. Your legacy.”
+
+OPEN-DOOR PRINCIPLE The programme runs four times per year for four
+years: 16 ceremonies in total. New students are welcome at every
+edition. The initial target is 6–10 participants for Edition 001, not a
+permanent membership limit or cap. Returning participants, new
+participants, alumni, volunteers, and organizers can participate
+according to clearly defined roles and event rules. Never make
+recruitment mandatory for participation, certificates, or standing.
+
+The four-year schedule must be configurable by the organizer. Do not
+hardcode calendar years or assume a start date. Use programme-relative
+Year 1–4 and Quarter/Edition 1–4. Generate stable edition IDs such as
+EDITION-001 through EDITION-016. Each edition has its own registration,
+ceremony lifecycle, participant roster, verification records,
+certificates, connection records, and archive. The programme registry
+preserves continuity across editions.
+
+PRODUCT REQUIREMENT: ONE WEBSITE, END TO END Everything participants and
+organizers do must happen inside one responsive website. Do not require
+separate participant websites, external forms, spreadsheets, or manual
+database editing for normal operations. External Firebase Console setup
+and initial deployment are acceptable administrative setup tasks, but
+ordinary event operations must be in the website.
+
+Build one React application with role-based routes: - Public project and
+programme pages - Participant portal - Organizer/admin console -
+Certificate verification page - Programme and edition archive
+
+The site must work on Android phones, tablets, and desktop/laptop
+browsers. Prioritize a clear, accessible mobile-first interface and
+graceful handling of camera permissions, network interruptions,
+unsupported browser features, and cryptographic errors.
+
+VISUAL DIRECTION Create a premium, restrained, institutional
+cybersecurity aesthetic: - Near-black / charcoal backgrounds - Antique
+gold as the primary accent - Silver / muted neutral secondary accents -
+Clean technical sans-serif typography - Strong information hierarchy and
+generous spacing - Subtle animations for signing, verification, and
+status changes - No excessive neon, gaming visuals, clutter, or purple
+color schemes - Accessible contrast, keyboard navigation, focus states,
+and reduced-motion support
+
+The application should feel like a serious digital trust programme, not
+a game or social-media clone.
+
+USER ROLES AND PERMISSIONS Implement server-enforced role-based access
+control: 1. Public visitor: view public project information, programme
+schedule, public edition summaries, and verify a certificate using a
+certificate ID or public verification URL. 2. Applicant: submit an
+application for a particular upcoming edition and view application
+status. 3. Participant: manage permitted profile fields, generate/manage
+their own keys, complete proof-of-possession, view their certificates,
+request/approve connections, and export their own permitted records. 4.
+Returning participant/alumnus: access their own historical participation
+and certificates, and apply to later editions. 5. Organizer: manage
+editions, invitations, applications, participant status, ceremony
+stages, event content, and reports, subject to permissions. 6.
+Certificate authority / signing officer: perform authorized certificate
+issuance and revocation workflows using a protected signing process. 7.
+Super-admin: configure programme-wide settings and assign/revoke
+administrative roles.
+
+Do not trust role values supplied by the browser. Store authoritative
+roles in protected server-side records and enforce permissions using
+Firebase Security Rules and trusted server functions. Do not allow a
+user to promote themselves or issue their own certificate.
+
+PUBLIC WEBSITE PAGES Build: - Home / project introduction - Why
+IDENTITY//ZERO - Origin and inspiration statement - How the ceremony
+works - Four-year programme timeline (16 editions) - Upcoming
+ceremonies - Join the Network / apply to participate - Public edition
+summaries - Public certificate verification - Privacy, security, terms,
+and project disclaimer - Contact/project team information configurable
+by organizer
+
+The public site must explain the Open-Door Principle: “IDENTITY//ZERO
+welcomes new participants throughout its four-year programme. Every
+edition is an opportunity for new students to learn about cryptographic
+identity, digital trust, and consent-based identity exchange. Previous
+participants may support newcomers and preserve the educational legacy.”
+
+PARTICIPANT EXPERIENCE Build a complete participant dashboard with: -
+Application and invitation status - Current edition and ceremony
+progress - Permanent programme participant ID - Public identity
+profile - Key status and fingerprint - Proof-of-possession status -
+Issued certificates - QR identity sharing - Incoming/outgoing connection
+requests - Mutually approved connections - Participation history across
+editions - Key rotation and revocation status - Privacy and consent
+settings - Export/download controls
+
+Keep profile fields minimal. Suggested optional fields: display name,
+programme/department, institution (only if appropriate and consented),
+short introduction, and areas of learning. Do not collect phone numbers,
+home addresses, government IDs, passwords, or sensitive personal
+information unless a separately justified, lawful, and secure
+requirement is explicitly approved. Default to data minimization.
+
+IDENTITY MODEL Keep three concepts separate: A. Programme identity: a
+persistent random participant identifier across the four-year programme.
+B. Cryptographic identity: a public/private key pair with a defined
+algorithm, key ID, fingerprint, creation date, status, and
+rotation/revocation history. C. Ceremony participation identity: an
+edition-specific participation record and certificate.
+
+Do not use a public key fingerprint as proof of a real-world student’s
+identity. Proof of possession proves control of the corresponding
+private key only. If real-world student status needs verification,
+implement a separate, transparent organizer approval step. Never claim
+institutional verification unless an authorized institution actually
+performs it.
+
+CRYPTOGRAPHIC REQUIREMENTS Use the browser Web Crypto API for
+cryptographic operations. Use well-established standards; do not invent
+cryptographic algorithms. - Key algorithm: ECDSA over P-256. - Signature
+hash: SHA-256. - Fingerprints: SHA-256 over a documented canonical
+public-key representation. - Random challenges: cryptographically secure
+random values from crypto.getRandomValues, at least 256 bits. -
+Public-key exchange format: JWK or another clearly documented standard
+representation. - Use deterministic canonical serialization for every
+object that is signed. Prefer RFC 8785 JSON Canonicalization Scheme, or
+implement and test a rigorously documented canonicalization method. -
+Sign and verify exactly the same canonical bytes. - Include domain
+separation and purpose/context fields in signed payloads to prevent
+signatures being reused for another operation. - Validate algorithm, key
+type, curve, payload schema, event ID, participant IDs, expiry, and
+signature before accepting records.
+
+PRIVATE-KEY HANDLING - Generate participant key pairs in the
+participant’s browser. - Keep private keys on the participant’s device.
+Prefer non-extractable CryptoKey objects stored in IndexedDB using
+structured cloning where supported. - Never send private keys to
+Firebase, Firestore, Cloud Functions, analytics, logs, or the
+organizer. - Never put private keys in localStorage, sessionStorage,
+URLs, QR codes, or downloadable public certificates. - Clearly explain
+browser/device limitations and recovery implications. - If a
+non-extractable key is lost, it cannot be magically recovered. Provide a
+safe recovery process: revoke the old key after appropriate
+identity/account checks, generate a new key, and preserve the historical
+key record as revoked. - Offer an optional user-controlled encrypted
+backup only if implemented with a carefully reviewed design, strong
+passphrase-based key derivation, authenticated encryption, clear
+warnings, and security tests. Do not make insecure backup claims. If not
+implemented, clearly say there is no private-key recovery. - Do not ask
+users to reveal or upload private keys or recovery secrets.
+
+PROOF OF POSSESSION Implement a secure challenge-response flow: 1. A
+trusted backend creates a unique, cryptographically random, single-use
+challenge bound to the participant, public-key ID, edition, purpose, and
+expiry. 2. The participant’s browser signs the canonical challenge
+payload using the locally stored private key. 3. The backend verifies
+the signature against the registered public key. 4. The backend
+atomically marks the challenge consumed and records the result. 5.
+Expired, consumed, mismatched, or invalid challenges must fail safely.
+6. The participant UI displays a clear result and a non-sensitive
+verification receipt.
+
+Do not trust a client-submitted “verified=true” flag. Signature
+verification and challenge consumption must be performed by trusted
+backend code.
+
+CERTIFICATE AUTHORITY AND ISSUANCE Implement an organizer-controlled
+certificate issuance workflow: - A separate organizer signing key,
+distinct from participant keys. - Organizer signing key must NOT be
+embedded in frontend code, Firebase configuration, source control, or
+browser storage. - Prefer a protected signing service / Cloud Functions
+workflow backed by an appropriate secret-management or key-management
+facility. If a fully secure signing environment cannot be configured in
+the user’s available Firebase plan, clearly explain the limitation and
+provide a safe manual/offline signing procedure that still integrates
+with the website. Never pretend that a browser-stored admin key is
+secure. - Publish the organizer’s public verification key and key ID. -
+Sign a canonical certificate payload containing certificate ID,
+programme ID, edition ID, participant ID, participant public-key
+fingerprint, issuer key ID, issue date, certificate type, and
+status/revocation reference. - Allow independent certificate
+verification using the issuer public key. - Include a clear statement
+that a certificate attests only to the claims explicitly listed in it. -
+Implement certificate revocation and preserve historical verification
+results. - Do not let an organizer silently alter an already issued
+certificate; issue a corrected/replacement certificate and preserve the
+audit trail.
+
+QR IDENTITY EXCHANGE Implement QR-based identity exchange inside the
+website: - QR codes should contain a short-lived, opaque identity
+reference or signed public identity payload, not a private key or
+sensitive profile data. - Support camera scanning on compatible HTTPS
+browsers and a manual code-entry fallback. - Resolve the reference to
+the intended public identity. - Show the participant what information
+will be shared. - Require explicit consent before sending a connection
+request. - Require both participants to approve the same connection
+statement. - Each participant signs the same canonical connection
+payload with their own private key. - Backend verifies both signatures
+and records the connection only after both are valid. - Include
+connection ID, event ID, participant IDs, purpose, timestamp,
+expiry/consent context, and both signature references in the signed
+payload. - Prevent duplicate, replayed, or mismatched connection
+approvals. - Provide block/remove connection controls and explain what
+removal means for already issued signed records.
+
+FOUR-YEAR PROGRAMME AND 16 EDITIONS Build a Programme Manager: - Four
+programme years. - Four ceremonies per year. - Sixteen edition records
+in total. - Configurable start/end dates, registration windows, ceremony
+dates, and status. - New participants can join at any edition. -
+Returning participants can participate in later editions. - A
+participant can have one persistent programme ID and multiple
+edition-specific participation records. - The same participant may
+rotate keys between editions; preserve key history and certificate
+history. - Do not assume every participant attends all 16 editions. -
+Support changing participant counts; 6–10 is the initial target for
+Edition 001 only. - Provide edition statuses: planned,
+applications-open, registration-closed, in-progress, completed,
+archived, cancelled. - Provide annual summaries and a final four-year
+programme report. - Do not invent actual calendar dates. Let the
+organizer configure them.
+
+CEREMONY LIFECYCLE Each edition should have configurable stages: 1.
+Opening and project/origin introduction. 2. Participant registration and
+eligibility/consent confirmation. 3. Key generation and public-key
+registration. 4. Proof-of-possession verification. 5. Organizer review
+and certificate issuance. 6. QR-based identity exchange and mutual
+signing. 7. Registry and audit review. 8. Closing and archive
+generation.
+
+Provide a live organizer dashboard showing stage, participant counts,
+registration status, key status, verification outcomes, certificate
+issuance, connection approvals, and exceptions. Provide a
+participant-facing progress view. Do not expose private information or
+private keys on the live dashboard.
+
+ADMIN CONSOLE Build: - Programme overview - Edition
+creation/configuration - Application and invitation management -
+Participant directory with role-appropriate visibility - Participant
+eligibility review - Ceremony stage controls - Proof-of-possession
+monitoring - Certificate issuance/revocation - Organizer public-key
+management - Connection moderation where justified and transparent -
+Audit log viewer - Export/report generator - Privacy/data-retention
+controls - Role and permission management
+
+Require confirmation for sensitive actions. Log administrative actions.
+Use least-privilege permissions and avoid a single all-powerful default
+account where practical.
+
+FIREBASE ARCHITECTURE Use: - Firebase Authentication for sign-in. -
+Cloud Firestore for programme, participant, edition, identity metadata,
+certificate metadata, connection metadata, challenge metadata, and audit
+records. - Firebase Hosting for the single website. - Cloud Functions or
+another trusted server-side execution environment for privileged
+operations: role checks, challenge creation/consumption, signature
+verification, certificate issuance workflow, revocation, and
+security-sensitive state transitions. - Firebase App Check where
+appropriate. - Firebase Emulator Suite for local security-rule and
+function testing.
+
+Create a documented Firestore schema. Suggested top-level collections: -
+programmes/{programmeId} - participants/{participantId} - users/{uid} -
+editions/{editionId} - identities/{identityId} - keys/{keyId} -
+certificates/{certificateId} - challenges/{challengeId} -
+connections/{connectionId} - revocations/{revocationId} -
+auditEvents/{eventId}
+
+Use random, non-guessable identifiers where appropriate. Avoid placing
+sensitive information in document IDs. Design indexes and queries
+intentionally.
+
+SECURITY RULES Write complete Firestore Security Rules, not pseudocode.
+Deny by default. Enforce: - Authenticated access where required. -
+Invitation/application eligibility. - Participant ownership of editable
+fields. - No client-side role elevation. - No client-side certificate
+issuance or revocation. - No client-side challenge verification or
+challenge consumption. - No client-side modification of signed
+connection payloads after approval. - Restricted access to private
+application data. - Public read access only to deliberately public
+profiles, public keys, public certificates, and public edition
+summaries. - Audit records writable only by trusted backend code. - No
+private keys or secrets stored in Firestore.
+
+Use server-side transactions for race-sensitive operations. Explain that
+Firestore rules do not themselves verify ECDSA signatures; trusted code
+must do so.
+
+AUDIT AND ARCHIVE Create tamper-evident event records: - Event ID and
+programme/edition ID - Actor identity / authenticated UID - Action
+type - Timestamp from trusted server - Relevant object ID - Hash of
+canonical event payload - Previous event hash or another documented
+tamper-evidence approach - Result/status
+
+Do not describe a hash chain as impossible to alter. Explain its threat
+model and protect checkpoints/manifests with organizer signatures.
+Provide downloadable JSON and human-readable PDF/CSV reports as
+appropriate. Export only data the requesting user is authorized to
+access. Public archive must exclude private application details and
+sensitive personal data.
+
+PUBLIC CERTIFICATE VERIFICATION Provide a public page where anyone with
+a certificate ID or verification link can: - Retrieve the public
+certificate. - Verify issuer signature. - Check issuer key ID. - Check
+current revocation status. - Check certificate integrity and
+expiry/status. - View exactly what claims the certificate attests to. -
+See a clear distinction between “signature valid” and “real-world
+identity independently verified.” Never display private profile
+information.
+
+PRIVACY AND CONSENT - Collect the minimum data needed. - Explain what is
+public, private, and shared during a connection. - Require explicit
+opt-in for public profile visibility and connection exchange. - Provide
+account deletion/data deletion request workflows consistent with
+legitimate record-retention requirements. - Provide participant
+export. - Set a clear retention policy configurable by the organizer. -
+Do not publicly expose email addresses, phone numbers, student numbers,
+home addresses, or sensitive information. - Provide a privacy notice and
+educational disclaimer. - Avoid tracking/analytics unless necessary and
+transparently disclosed.
+
+ACCESSIBILITY AND RELIABILITY - Responsive layouts for mobile, tablet,
+desktop. - Keyboard navigation and screen-reader labels. - Accessible
+color contrast. - Reduced-motion support. - Loading, empty, success, and
+error states for every major workflow. - Clear offline/network failure
+messages. - Do not claim a cryptographic operation succeeded until
+actual verification has completed. - Avoid optimistic UI for
+security-sensitive state transitions. - Provide manual QR code entry
+fallback. - Validate all input on client and server. - Use secure
+headers and appropriate content security policy where hosting
+configuration permits. - Avoid unsafe HTML rendering and protect against
+XSS. - Do not put secrets in frontend environment variables or public
+Firebase config; Firebase client configuration is not a secret, but
+authorization must rely on rules and trusted backend checks.
+
+TESTING REQUIREMENTS Provide automated tests for: - Key generation and
+public-key export. - Fingerprint determinism. - Canonical
+serialization. - Valid signature verification. - Invalid signature
+rejection. - Wrong-key rejection. - Challenge expiry. - Challenge replay
+rejection. - Challenge participant/key mismatch. - Certificate signature
+validation. - Revoked certificate handling. - Both sides of connection
+signing. - Consent withdrawal and connection state handling. -
+Unauthorized role changes. - Firestore Security Rules. - Unauthorized
+certificate issuance. - Private-key non-disclosure. - New participant
+joining a later edition. - Returning participant across multiple
+editions. - Key rotation while preserving history. - Four-year /
+16-edition programme reporting.
+
+Use Firebase Emulator Suite for rules/functions tests. Include clear
+setup and test commands. Do not claim tests passed unless they were
+actually run.
+
+IMPLEMENTATION AND DELIVERABLES Build the actual application in the
+connected project/workspace. Do not stop after writing a plan. Work
+incrementally: 1. Inspect the existing project and preserve useful
+existing configuration. 2. Confirm the correct Firebase project before
+making changes. Do not accidentally use another project. 3. Create the
+app architecture and routes. 4. Implement authentication and role model.
+5. Implement Firestore schema and security rules. 6. Implement
+cryptographic utilities with tests. 7. Implement trusted backend
+workflows. 8. Implement participant portal. 9. Implement organizer
+console. 10. Implement QR exchange and certificates. 11. Implement
+archive and reports. 12. Test and fix build/runtime errors. 13. Provide
+Firebase Console setup instructions for any manual steps. 14. Provide
+deployment instructions suitable for a user who may be working from an
+Android tablet. 15. Provide a concise final report listing completed
+features, remaining configuration, security limitations, test results,
+and deployment steps.
+
+Do not fabricate Firebase project IDs, credentials, secrets, successful
+deployments, test results, or connected services. Ask for missing
+project-specific configuration only when it is genuinely required. Do
+not overwrite existing files or Firebase resources without explaining
+the change and obtaining confirmation when destructive.
+
+TECHNICAL QUALITY - Use TypeScript with strict typing. - Use reusable
+components and a maintainable folder structure. - Separate UI, domain
+logic, cryptographic logic, Firebase services, and trusted backend
+functions. - Validate data with schemas. - Keep cryptographic code
+small, reviewed, documented, and tested. - Include meaningful error
+messages without leaking secrets. - Avoid placeholder buttons and fake
+workflows. - Do not use mock success states in production paths. - Seed
+only clearly labelled development/demo data; never mix demo identities
+with real participants. - Include a demo mode only if it is visibly
+labelled and cannot issue real certificates.
+
+SUGGESTED ROUTES / /about /origin /programme /editions /join /verify
+/privacy /terms /login /dashboard /identity /keys /verification
+/certificates /exchange /network /history /archive /settings /admin
+/admin/programme /admin/editions /admin/applications /admin/participants
+/admin/ceremony /admin/authority /admin/audit /admin/reports
+/admin/roles
+
+FINAL ACCEPTANCE CRITERIA The application is not complete until: - A new
+student can apply through the website. - An organizer can approve/invite
+the student. - The student can register and create a real cryptographic
+key pair. - The private key remains on the student’s device. - The
+student can prove possession through a fresh challenge. - The trusted
+system can verify the proof. - An authorized issuer can issue a
+genuinely signed certificate. - Another person can independently verify
+that certificate. - Two participants can exchange public identities and
+mutually sign a connection. - A new participant can join a later edition
+without disrupting earlier records. - A returning participant’s
+programme history is preserved. - All 16 editions can be configured and
+managed in one website. - Revocation, audit, privacy, and export
+workflows work. - The application is responsive and deployable through
+Firebase Hosting. - Security rules and tests are included and actually
+validated.
+
+Begin by inspecting the existing project and identifying its current
+framework, Firebase project connection, and deployment state. Then
+implement the application in coherent milestones. If a requested
+security property cannot be implemented safely in the available
+environment, stop that part, explain the limitation, and propose the
+safest practical alternative rather than simulating security.
+
+END OF MASTER PROMPT

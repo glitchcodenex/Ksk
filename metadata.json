@@ -1,0 +1,6 @@
+{
+  "name": "IDENTITY//ZERO",
+  "description": "Independent student-led cryptographic identity ceremony and four-year educational programme. Establish, Verify, Attest, Connect.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
