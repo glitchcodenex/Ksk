@@ -78,8 +78,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      setAuthError(msg);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      let hint = '';
+      if (code === 'auth/unauthorized-domain') {
+        hint = ` Add the exact hostname "${host}" (without https:// or trailing slash) under Firebase Console → Authentication → Settings → Authorized domains, then wait 1–2 minutes and hard-refresh.`;
+      } else if (code === 'auth/popup-blocked') {
+        hint = ' Allow pop-ups for this site in your browser settings and try again.';
+      } else if (code === 'auth/popup-closed-by-user') {
+        hint = ' The sign-in window was closed before completing login.';
+      } else if (code === 'auth/operation-not-allowed') {
+        hint = ' Enable Google as a sign-in provider under Firebase Console → Authentication → Sign-in method.';
+      } else if (code === 'auth/api-key-http-referrer-blocked' || rawMsg.includes('referer')) {
+        hint = ` Your browser API key may restrict allowed websites in Google Cloud Console → APIs & Services → Credentials. Add https://${host}/* to allowed referrers.`;
+      } else if (code === 'auth/cancelled-popup-request') {
+        hint = ' Another sign-in popup was already open. Close it and click once.';
+      }
+      setAuthError(`${code ? `[${code}] ` : ''}${rawMsg}${hint}`);
       throw err;
     }
   }, []);
