@@ -21,7 +21,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  (Boolean(process.env.RENDER) && fs.existsSync(path.resolve(__dirname, 'dist', 'index.html')));
 
 // Load Firebase project ID from public client config if present (never contains secrets)
 let firebaseProjectId = process.env.FIREBASE_PROJECT_ID || '';

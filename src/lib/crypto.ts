@@ -10,7 +10,7 @@ import {
   canonicalizeJson,
   sha256Hex,
   utf8ToBytes,
-} from './canonical';
+} from './canonical.ts';
 
 export interface PublicEcJwk {
   kty: 'EC';
