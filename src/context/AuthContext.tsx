@@ -84,9 +84,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           : '';
       const rawMsg = err instanceof Error ? err.message : 'Google sign-in failed.';
       const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      const projectId = auth.app.options.projectId || 'unknown';
       let hint = '';
       if (code === 'auth/unauthorized-domain') {
-        hint = ` Add the exact hostname "${host}" (without https:// or trailing slash) under Firebase Console → Authentication → Settings → Authorized domains, then wait 1–2 minutes and hard-refresh.`;
+        hint = ` Add the exact hostname "${host}" (no https:// or trailing slash) inside Firebase project "${projectId}" → Authentication → Settings → Authorized domains, verify it appears in the saved list, then wait 1–2 minutes and hard-refresh.`;
       } else if (code === 'auth/popup-blocked') {
         hint = ' Allow pop-ups for this site in your browser settings and try again.';
       } else if (code === 'auth/popup-closed-by-user') {

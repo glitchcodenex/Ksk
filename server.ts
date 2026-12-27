@@ -133,7 +133,12 @@ async function initServerIssuer() {
       return;
     }
     const privateKey = await importPrivateSigningKey(jwk, false);
-    const publicJwk = sanitizePublicJwk({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y });
+    const publicJwk = sanitizePublicJwk({
+      kty: 'EC',
+      crv: 'P-256',
+      x: String(jwk.x || '').replace(/\s+/g, '').replace(/=+$/, ''),
+      y: String(jwk.y || '').replace(/\s+/g, '').replace(/=+$/, ''),
+    });
     const fingerprint = await computePublicKeyFingerprint(publicJwk);
     const keyId =
       process.env.ISSUER_KEY_ID?.trim() ||

@@ -97,15 +97,37 @@ export async function importPublicVerifyKey(jwk: PublicEcJwk): Promise<CryptoKey
 
 export async function importPrivateSigningKey(jwk: JsonWebKey, extractable = false): Promise<CryptoKey> {
   if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string') {
-    throw new Error('Invalid EC P-256 private JWK.');
+    throw new Error('Invalid EC P-256 private JWK (expected kty="EC", crv="P-256", and private coordinate "d").');
   }
-  return globalThis.crypto.subtle.importKey(
-    'jwk',
-    jwk,
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    extractable,
-    ['sign']
-  );
+  const cleanCoord = (val: unknown, name: string): string => {
+    if (typeof val !== 'string') {
+      throw new Error(`Missing EC P-256 coordinate "${name}" in private JWK.`);
+    }
+    const cleaned = val.replace(/\s+/g, '').replace(/=+$/, '');
+    const decodedLen = base64UrlToBytes(cleaned).length;
+    if (decodedLen !== 32) {
+      throw new Error(
+        `EC P-256 coordinate "${name}" decoded to ${decodedLen} bytes (expected 32 bytes — regenerate and re-paste the complete unmodified private JWK).`
+      );
+    }
+    return cleaned;
+  };
+  const x = cleanCoord(jwk.x, 'x');
+  const y = cleanCoord(jwk.y, 'y');
+  const d = cleanCoord(jwk.d, 'd');
+  try {
+    return await globalThis.crypto.subtle.importKey(
+      'jwk',
+      { kty: 'EC', crv: 'P-256', x, y, d },
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      extractable,
+      ['sign']
+    );
+  } catch {
+    throw new Error(
+      'Private JWK coordinates (x, y, d) do not form a valid P-256 key pair. Regenerate a fresh key pair and paste the complete unmodified PRIVATE JWK (or its base64 string).'
+    );
+  }
 }
 
 /**
