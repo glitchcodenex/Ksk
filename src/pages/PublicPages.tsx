@@ -71,6 +71,7 @@ function CustodyGeometry() {
 }
 
 export function HomePage() {
+  const { firebaseUser, isStaff } = useAuth();
   const [programme, setProgramme] = useState<ProgrammeDoc | null>(null);
   const [editions, setEditions] = useState<EditionDoc[]>(DEFAULT_EDITIONS_TEMPLATE);
 
@@ -113,6 +114,12 @@ export function HomePage() {
                 className="text-sm text-[#E6E6E9] border-b border-[#6B7280] hover:border-[#C6A259] hover:text-[#DFC07D] pb-0.5 transition-colors whitespace-nowrap"
               >
                 Verify a certificate
+              </Link>
+              <Link
+                to={!firebaseUser ? '/login' : isStaff ? '/admin/applications' : '/dashboard'}
+                className="text-sm text-[#C6A259] border-b border-[#C6A259]/60 hover:border-[#DFC07D] hover:text-[#DFC07D] pb-0.5 transition-colors whitespace-nowrap"
+              >
+                {!firebaseUser ? 'Organizer Sign In' : isStaff ? 'Admin & Approvals' : 'My Portal'}
               </Link>
             </div>
           </div>

@@ -53,6 +53,7 @@ interface ServerIssuerState {
   publicJwk: PublicEcJwk | null;
   fingerprint: string | null;
   privateKey: CryptoKey | null;
+  loadError: string | null;
 }
 
 const serverIssuer: ServerIssuerState = {
@@ -61,15 +62,72 @@ const serverIssuer: ServerIssuerState = {
   publicJwk: null,
   fingerprint: null,
   privateKey: null,
+  loadError: null,
 };
+
+function parseIssuerPrivateJwk(rawInput: string): JsonWebKey {
+  let candidate = rawInput
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+
+  // Strip optional "PRIVATE:" label if copied directly from generator output
+  candidate = candidate.replace(/^PRIVATE\s*:\s*/i, '').trim();
+
+  // Strip matching surrounding quotes (e.g. from .env formatting)
+  if (
+    candidate.length >= 2 &&
+    ((candidate.startsWith('"') && candidate.endsWith('"')) ||
+      (candidate.startsWith("'") && candidate.endsWith("'")))
+  ) {
+    candidate = candidate.slice(1, -1).trim();
+  }
+
+  // Handle escaped JSON quotes like {\"kty\":\"EC\",...}
+  if (candidate.includes('\\"')) {
+    candidate = candidate.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  }
+
+  // Attempt direct JSON parse (supporting double-encoded JSON string)
+  const tryParse = (text: string): unknown => {
+    const first = JSON.parse(text);
+    return typeof first === 'string' ? JSON.parse(first) : first;
+  };
+
+  try {
+    const parsed = tryParse(candidate);
+    if (parsed && typeof parsed === 'object') return parsed as JsonWebKey;
+  } catch {
+    // Fall through to base64 attempt
+  }
+
+  // Support base64 / base64url encoded JWK JSON
+  try {
+    const normalized = candidate.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = Buffer.from(normalized, 'base64').toString('utf8').trim();
+    if (decoded.startsWith('{')) {
+      const parsed = tryParse(decoded);
+      if (parsed && typeof parsed === 'object') return parsed as JsonWebKey;
+    }
+  } catch {
+    // Fall through to explicit error
+  }
+
+  throw new Error(
+    'ISSUER_PRIVATE_JWK could not be parsed as valid JSON. Re-paste the exact single-line PRIVATE JSON output from generate-keys.mjs (must start with { and end with }, containing "kty":"EC", "crv":"P-256", "x", "y", and "d").'
+  );
+}
 
 async function initServerIssuer() {
   const raw = process.env.ISSUER_PRIVATE_JWK?.trim();
   if (!raw) return;
   try {
-    const jwk = JSON.parse(raw) as JsonWebKey;
+    const jwk = parseIssuerPrivateJwk(raw);
     if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string') {
-      console.error('ISSUER_PRIVATE_JWK must be a valid EC P-256 private JWK.');
+      serverIssuer.loadError =
+        'ISSUER_PRIVATE_JWK must be a valid EC P-256 private JWK containing "kty":"EC", "crv":"P-256", "x", "y", and "d".';
+      console.warn(serverIssuer.loadError);
       return;
     }
     const privateKey = await importPrivateSigningKey(jwk, false);
@@ -83,8 +141,11 @@ async function initServerIssuer() {
     serverIssuer.publicJwk = publicJwk;
     serverIssuer.fingerprint = fingerprint;
     serverIssuer.privateKey = privateKey;
+    serverIssuer.loadError = null;
   } catch (err) {
-    console.error('Failed to load ISSUER_PRIVATE_JWK:', err instanceof Error ? err.message : String(err));
+    const msg = err instanceof Error ? err.message : String(err);
+    serverIssuer.loadError = msg;
+    console.warn('ISSUER_PRIVATE_JWK not loaded:', msg);
   }
 }
 
@@ -283,7 +344,8 @@ async function startServer() {
       fingerprint: serverIssuer.fingerprint,
       note: serverIssuer.configured
         ? 'Protected server-side ECDSA P-256 signing key loaded from environment.'
-        : 'No ISSUER_PRIVATE_JWK configured on server. Use the integrated Offline CA Signing workflow or set ISSUER_PRIVATE_JWK in server environment secrets.',
+        : serverIssuer.loadError ||
+          'No ISSUER_PRIVATE_JWK configured on server. Use the integrated Offline CA Signing workflow or set ISSUER_PRIVATE_JWK in server environment secrets.',
     });
   });
 

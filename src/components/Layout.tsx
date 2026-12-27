@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { INDEPENDENT_DISCLAIMER } from '../types/domain';
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
-  const { firebaseUser, offline } = useAuth();
+  const { firebaseUser, isStaff, offline } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const navLinks = [
@@ -48,10 +48,10 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-3 shrink-0">
             <Link
-              to={firebaseUser ? '/dashboard' : '/join'}
+              to={!firebaseUser ? '/login' : isStaff ? '/admin' : '/dashboard'}
               className="px-4 py-2 text-xs font-semibold tracking-wide bg-[#C6A259] text-[#0B0C0E] hover:bg-[#DFC07D] transition-colors whitespace-nowrap shrink-0"
             >
-              {firebaseUser ? 'Portal' : 'Join'}
+              {!firebaseUser ? 'Sign In' : isStaff ? 'Admin' : 'Portal'}
             </Link>
             <button
               type="button"
@@ -87,6 +87,24 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             >
               About &amp; Charter
             </NavLink>
+            {firebaseUser && isStaff && (
+              <NavLink
+                to="/admin"
+                onClick={() => setMenuOpen(false)}
+                className="py-2 text-sm text-[#DFC07D] font-medium"
+              >
+                Admin Console
+              </NavLink>
+            )}
+            {firebaseUser && (
+              <NavLink
+                to="/dashboard"
+                onClick={() => setMenuOpen(false)}
+                className="py-2 text-sm text-[#E6E6E9]"
+              >
+                Participant Portal
+              </NavLink>
+            )}
             <NavLink
               to="/login"
               onClick={() => setMenuOpen(false)}
@@ -128,6 +146,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             <Link to="/privacy" className="block hover:text-[#E6E6E9]">Privacy &amp; Data Notice</Link>
             <Link to="/terms" className="block hover:text-[#E6E6E9]">Terms &amp; Disclaimer</Link>
             <Link to="/archive" className="block hover:text-[#E6E6E9]">Public Archive</Link>
+            <Link to="/admin" className="block hover:text-[#DFC07D]">Admin Console</Link>
             <Link to="/login" className="block hover:text-[#E6E6E9]">Sign In</Link>
           </div>
         </div>
